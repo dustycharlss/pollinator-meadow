@@ -30,10 +30,10 @@ const BIOME = {
   ember_ridge: { 'ember-sprite': 5, moth: 2, 'small-bird': 1 },
   thaw_valley: { 'snow-hare': 2, 'small-bird': 2, butterfly: 1 },
   frost_hollow: { 'snow-hare': 2, 'small-bird': 1, butterfly: 2, firefly: 4 },
-  flooded_mill: { fish: 4, frog: 2, dragonfly: 2, firefly: 4 },
+  flooded_mill: { fish: 4, dragonfly: 2, firefly: 4 }, // l20s (Beans): frog removed, no frog spot here since l20r F2
   mill_pond: { fish: 4, frog: 2, dragonfly: 2, butterfly: 2, firefly: 4 },
   night_market: { firefly: 6, moth: 3 }, owl_wood: { firefly: 6, moth: 3, butterfly: 2 }, moon_meadow: { firefly: 6, moth: 3, butterfly: 2 },
-  storm_orchard: { 'small-bird': 2, butterfly: 2, ladybug: 2 }, grand_garden: { butterfly: 4, snail: 2, ladybug: 3, 'small-bird': 2, frog: 1 },
+  storm_orchard: { 'small-bird': 2, butterfly: 2, ladybug: 2 }, grand_garden: { butterfly: 4, snail: 2, ladybug: 3, 'small-bird': 2 }, // l20s (Beans): frog removed (CUTS noCritters frog)
 };
 const BIOME_L20N = { ...BIOME };
 Object.assign(BIOME, FULLER_MIX); // l20p: Beans's per-level critter mixes (14 levels; existing types only)
