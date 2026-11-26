@@ -9,15 +9,24 @@ import { setRouteClip } from './declutter.js';
 const LEVELS = import.meta.glob('./fuller-levels/*.json', { import: 'default' });
 export const FULLER_LEVEL_IDS = Object.keys(LEVELS).map(k => k.replace(/^.*\//, '').replace(/\.json$/, ''));
 const parts = new Map(); // key -> Promise<[{geo, mat, m4}]>
-function partsOf(key) {
-  if (parts.has(key)) return parts.get(key);
-  const p = loadGLB(key).then(g => {
+// l20s: Beans's lite clutter + decor (assets-incoming/fuller/manifest.json liteMap; same nodes/pivots, one vertex-colour material) load from
+// models/fuller-lite/ on every tier; the wall kit stays Squid's (models/fuller/walls). frost_hollow's hedge keys use Beans's frost variants
+// (snow lip + frosted greens, same key count = +0 draws). ?lite=0 previews the full-detail clutter/decor.
+const LITE_KEYS = new Set(['grass-tuft', 'grass-tuft-tall', 'clover-patch', 'pebbles', 'fallen-petals', 'flower-dots', 'mushroom-tiny', 'leaf-litter', 'snow-tuft', 'reed-tuft', 'twig-bits', 'moss-tile'].map(k => 'fuller/clutter/' + k)
+  .concat(['flower-clump', 'reed-bed', 'bush-flowering', 'fruit-tree'].map(k => 'fuller/decor/' + k)));
+const FROST_KEYS = new Set(['hedge-2m-h2.2', 'hedge-2m-h3.4', 'hedge-post-h2.2', 'hedge-window-h2.2'].map(k => 'fuller/walls/' + k));
+const NOLITE = typeof location !== 'undefined' && /[?&]lite=0\b/.test(location.search);
+const srcKey = (key, levelId) => NOLITE ? key : levelId === 'frost_hollow' && FROST_KEYS.has(key) ? key.replace('fuller/walls/', 'fuller-lite/walls/frost/') : LITE_KEYS.has(key) ? key.replace('fuller/', 'fuller-lite/') : key;
+function partsOf(key, levelId) {
+  const src = srcKey(key, levelId);
+  if (parts.has(src)) return parts.get(src);
+  const p = loadGLB(src).then(g => {
     if (!g) return [];
     const root = g.scene; root.updateMatrixWorld(true); const out = [];
     root.traverse(o => { if (o.isMesh && o.geometry) out.push({ geo: o.geometry, mat: o.material, m4: o.matrixWorld.clone(), emissive: !!(o.material && o.material.emissive && o.material.emissive.getHex()) }); });
     return out;
   }).catch(() => []);
-  parts.set(key, p); return p;
+  parts.set(src, p); return p;
 }
 // Off switch for A/B and for draw bisecting: ?fuller=0 (none), ?fuller=nodecor / noclutter / novig / nolm.
 const Q = typeof location !== 'undefined' ? location.search : '';
@@ -117,7 +126,7 @@ export function createFullerDecor({ group, L2W, rims = () => [], runs = () => []
       if (n.reward !== 'bloom') add(n.reward === 'snail' ? 'fuller/vignettes/vignette-snail-stump' : 'fuller/vignettes/vignette-ladybird-picnic', n.px, n.pz, 0.8, n.e > 0 ? -Math.PI / 2 : Math.PI / 2); }
     const lm = !OFF('lm') && !cut.landmark && L.landmark && L.landmark.key ? L.landmark : null;
     const keys = [...byKey.keys()]; if (lm) keys.push(lm.key);
-    const P = await Promise.all(keys.map(partsOf)); if (my !== token) return null;
+    const P = await Promise.all(keys.map(k => partsOf(k, levelId))); if (my !== token) return null;
     // l20q H2: CUTS trisCap = thin decor + clutter placements evenly (stride sampling, >= 1 per key, so draws are unchanged) until the
     // fuller decor/clutter tris fit the cap. Instanced meshes draw every instance whenever the bounding sphere is in view, so this is the only lever.
     let thinned = null;
