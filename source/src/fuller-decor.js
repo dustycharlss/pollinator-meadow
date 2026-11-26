@@ -15,8 +15,13 @@ const parts = new Map(); // key -> Promise<[{geo, mat, m4}]>
 const LITE_KEYS = new Set(['grass-tuft', 'grass-tuft-tall', 'clover-patch', 'pebbles', 'fallen-petals', 'flower-dots', 'mushroom-tiny', 'leaf-litter', 'snow-tuft', 'reed-tuft', 'twig-bits', 'moss-tile'].map(k => 'fuller/clutter/' + k)
   .concat(['flower-clump', 'reed-bed', 'bush-flowering', 'fruit-tree'].map(k => 'fuller/decor/' + k)));
 const FROST_KEYS = new Set(['hedge-2m-h2.2', 'hedge-2m-h3.4', 'hedge-post-h2.2', 'hedge-window-h2.2'].map(k => 'fuller/walls/' + k));
+// l20s: Squid's LOD kit far silhouettes (<= 80 tris, same pivots / 2 m module) exist for every near 2 m run, post, window and arch
+const FARS = new Set(['cliff-2m-h2', 'cliff-2m-h4', 'cliff-2m-h7', 'cliff-post-h2', 'cliff-post-h4', 'cliff-post-h7', 'fence-low-2m', 'hedge-2m-h1.6', 'hedge-2m-h2.2', 'hedge-2m-h3.4', 'hedge-arch-h3.4', 'hedge-low-2m-h0.9', 'hedge-post-h1.6', 'hedge-post-h2.2', 'hedge-post-h3.4', 'hedge-window-h2.2', 'hedge-window-h3.4', 'ledge-cap-2m'].map(k => 'fuller/walls/' + k));
 const NOLITE = typeof location !== 'undefined' && /[?&]lite=0\b/.test(location.search);
-const srcKey = (key, levelId) => NOLITE ? key : levelId === 'frost_hollow' && FROST_KEYS.has(key) ? key.replace('fuller/walls/', 'fuller-lite/walls/frost/') : LITE_KEYS.has(key) ? key.replace('fuller/', 'fuller-lite/') : key;
+// l20s: Squid's LOD wall kit lives in models/fuller-lod/walls/ (new path: the live staging builds share models/ via <base>, so the l20n-l20r
+// kit in models/fuller/walls/ stays byte-identical for them). Every 'fuller/walls/*' key loads from there.
+const KITDIR = k => k.replace('fuller/walls/', 'fuller-lod/walls/');
+const srcKey = (key, levelId) => !NOLITE && levelId === 'frost_hollow' && FROST_KEYS.has(key) ? key.replace('fuller/walls/', 'fuller-lite/walls/frost/') : !NOLITE && LITE_KEYS.has(key) ? key.replace('fuller/', 'fuller-lite/') : KITDIR(key);
 function partsOf(key, levelId) {
   const src = srcKey(key, levelId);
   if (parts.has(src)) return parts.get(src);
@@ -73,9 +78,17 @@ export function createFullerDecor({ group, L2W, rims = () => [], runs = () => []
     const byKey = new Map(); const add = (key, x, z, s, yaw, yo = 0, sy = 1, sl = 1) => { if (!byKey.has(key)) byKey.set(key, []); const l = byKey.get(key); l.push([x, z, s, yaw, yo, sy, sl]); return l.length - 1; };
     if (!OFF('decor')) for (const d of L.decor || []) { if (cut.decor && (cut.decor === '*' || cut.decor.includes(d.key)) && !(cut.keep && cut.keep.some(k => d.key.endsWith(k)))) continue; add(d.key, d.x, d.z, d.s ?? 1, d.yaw || 0); }
     if (!OFF('vig') && !cut.vignettes) for (const v of L.vignettes || []) add(v.key, v.x, v.z, v.s ?? 1, v.yaw || 0);
+    const route = D.route && D.route.length ? D.route : [[0, 0]];
+    const dRoute = (x, z) => { let b = 1e9; for (let i = 0; i < route.length; i++) { const a = route[i], c = route[Math.min(i + 1, route.length - 1)]; const vx = c[0] - a[0], vz = c[1] - a[1], l2 = vx * vx + vz * vz || 1; let t = ((x - a[0]) * vx + (z - a[1]) * vz) / l2; t = Math.max(0, Math.min(1, t)); b = Math.min(b, Math.hypot(x - a[0] - vx * t, z - a[1] - vz * t)); } return b; };
+    // l20s wall-kit LOD (Squid's kit; per level via CUTS kitLod, ?kitlod=0 = off): far: m from the route past which rim / long-wall
+    // pieces use the '-far' silhouettes; top: upper stacked courses always '-far'; backdrop: whole far 8 m stretches of long walls become one
+    // 8 m backdrop (scaled to the wall height); bucket: m cell size so each kit key splits into per-cell InstancedMeshes (frustum culling).
+    // Lane runs, short faded walls and nooks keep the near kit (they sit on the route). Colliders unchanged.
+    const KLQ = (Q.match(/[?&]kitlod=([^&]*)/) || [])[1]; // test: ?kitlod=far11,top,bd,b18 (any level); 0 = off
+    const KL = KLQ === '0' ? {} : KLQ ? { far: +((KLQ.match(/far(\d+)/) || [])[1] || 0), top: /top/.test(KLQ), backdrop: /bd/.test(KLQ), bucket: +((KLQ.match(/b(\d+)/) || [])[1] || 0) } : cut.kitLod || {};
+    const frostK = k => levelId === 'frost_hollow' && FROST_KEYS.has(k) && !NOLITE;
+    const farK = (k, x, z, force) => (KL.far || force) && FARS.has(k) && !frostK(k) && (force || dRoute(x, z) > KL.far) ? k + '-far' : k;
     if (!OFF('clutter')) {
-      const route = D.route && D.route.length ? D.route : [[0, 0]];
-      const dRoute = (x, z) => { let b = 1e9; for (let i = 0; i < route.length; i++) { const a = route[i], c = route[Math.min(i + 1, route.length - 1)]; const vx = c[0] - a[0], vz = c[1] - a[1], l2 = vx * vx + vz * vz || 1; let t = ((x - a[0]) * vx + (z - a[1]) * vz) / l2; t = Math.max(0, Math.min(1, t)); b = Math.min(b, Math.hypot(x - a[0] - vx * t, z - a[1] - vz * t)); } return b; };
       const sets = Object.keys(L.clutter || {}); const dropN = cut.clutterSets || 0;
       const keptSets = sets.slice(0, Math.max(0, sets.length - dropN)).concat(cut.keep ? sets.slice(Math.max(0, sets.length - dropN)).filter(k => cut.keep.some(x => k.endsWith(x))) : []); // l20q: CUTS keep = restored keys
       for (const key of keptSets) {
@@ -85,20 +98,28 @@ export function createFullerDecor({ group, L2W, rims = () => [], runs = () => []
     // wall kit for the level rim: low hedge 2 m runs + end posts (one InstancedMesh per piece part). Colliders unchanged.
     const R = OFF('kit') || cut.kit ? [] : rims();
     if (R.length) { for (const r of R) { const along = Math.max(r.ww, r.dd), xAxis = r.ww >= r.dd, n = Math.floor(along / 2), rem = along - n * 2, s0 = -along / 2;
-      for (let i = 0; i < n; i++) { const c = s0 + 1 + i * 2; add('fuller/walls/hedge-2m-h1.6', xAxis ? r.x + c : r.x, xAxis ? r.z : r.z + c, 1, xAxis ? 0 : Math.PI / 2, -0.3); }
-      for (const c of [s0, -s0]) add('fuller/walls/hedge-post-h1.6', xAxis ? r.x + c : r.x, xAxis ? r.z : r.z + c, 1, 0, -0.3);
-      if (rem > 0.2) add('fuller/walls/hedge-post-h1.6', xAxis ? r.x + s0 + n * 2 + rem / 2 : r.x, xAxis ? r.z : r.z + s0 + n * 2 + rem / 2, 1, 0, -0.3); } }
+      const ra = (k, x, z, yaw) => add(farK(k, x, z), x, z, 1, yaw, -0.3);
+      for (let i = 0; i < n; i++) { const c = s0 + 1 + i * 2; ra('fuller/walls/hedge-2m-h1.6', xAxis ? r.x + c : r.x, xAxis ? r.z : r.z + c, xAxis ? 0 : Math.PI / 2); }
+      for (const c of [s0, -s0]) ra('fuller/walls/hedge-post-h1.6', xAxis ? r.x + c : r.x, xAxis ? r.z : r.z + c, 0);
+      if (rem > 0.2) ra('fuller/walls/hedge-post-h1.6', xAxis ? r.x + s0 + n * 2 + rem / 2 : r.x, xAxis ? r.z : r.z + s0 + n * 2 + rem / 2, 0); } }
     // Act 2 lane hedges (hedgeRun): 2 m kit runs every 2 m along z, nearest height variant scaled to h; window pieces where the
     // level asks for them (visual only; lane colliders unchanged). Fades keep working: each 0.5 m fade entry also hides its kit piece.
     const HV = [1.6, 2.2, 3.4], RU = OFF('kit') || cut.kit ? [] : runs(), runRecs = [];
     const wins = ((L.act2 && L.act2.windows) || []).filter(w => /hedge-window/.test(w.piece || '')), winUsed = new Set();
-    for (const r of RU) { const hv = HV.reduce((a, b) => Math.abs(b - r.h) < Math.abs(a - r.h) ? b : a), sy = r.h / hv, pcs = [];
+    // l20s B1 (Beans l20q re-check): match each design window to its nearest lane run, then to that run's nearest full 2 m slot (not a nook
+    // gap / end post), instead of requiring |w.z - zc| <= 1.0 against the 2 m grid (mill_pond built 2 of 4: z 8 / 44 fall on the nook gaps).
+    const hvOf = r => HV.reduce((a, b) => Math.abs(b - r.h) < Math.abs(a - r.h) ? b : a), winAt = new Map();
+    for (const w of wins) { let br = null; for (const r of RU) if (hvOf(r) === 2.2 && Math.abs(w.x - r.x) < 1.5 && (!br || Math.abs(w.x - r.x) < Math.abs(w.x - br.x))) br = r; if (!br) continue;
+      let bz = null; for (let z = br.z0; z < br.z1 - 0.01; z += 2) { const L2 = Math.min(2, br.z1 - z), zc = z + L2 / 2; if (L2 <= 1.9 || (br.gaps || []).some(([g0, g1]) => g1 > z && g0 < z + L2)) continue;
+        if (winAt.has(br.x + ':' + zc.toFixed(2))) continue; if (bz === null || Math.abs(zc - w.z) < Math.abs(bz - w.z)) bz = zc; }
+      if (bz !== null && Math.abs(bz - w.z) <= 4) { winAt.set(br.x + ':' + bz.toFixed(2), w); winUsed.add(w); } }
+    for (const r of RU) { const hv = hvOf(r), sy = r.h / hv, pcs = [];
       for (let z = r.z0; z < r.z1 - 0.01; z += 2) { const L2 = Math.min(2, r.z1 - z), zc = z + L2 / 2;
         const gp = (r.gaps || []).filter(([g0, g1]) => g1 > z && g0 < z + L2);
         if (gp.length) { let segs = [[z, z + L2]]; for (const [g0, g1] of gp) segs = segs.flatMap(([a, b]) => (g1 <= a || g0 >= b) ? [[a, b]] : [[a, g0], [g1, b]].filter(([p, q]) => q - p > 0.05)); // l20p nook opening: partial pieces either side
           for (const [a, b] of segs) { const key = 'fuller/walls/hedge-2m-h' + hv; pcs.push({ key, z: (a + b) / 2, idx: add(key, r.x, (a + b) / 2, 1, Math.PI / 2, -0.1, sy, (b - a) / 2) }); }
           continue; }
-        const win = hv === 2.2 && L2 > 1.9 && wins.find(w => !winUsed.has(w) && Math.abs(w.x - r.x) < 0.8 && Math.abs(w.z - zc) <= 1.0); if (win) winUsed.add(win); // l20q: a design window is used once (29 designed, was 38 instances)
+        const win = hv === 2.2 && L2 > 1.9 && winAt.get(r.x + ':' + zc.toFixed(2)); // l20q: a design window is used once; l20s: pre-matched above
         const key = win ? 'fuller/walls/hedge-window-h2.2' : L2 > 1.9 ? 'fuller/walls/hedge-2m-h' + hv : 'fuller/walls/hedge-post-h' + hv;
         pcs.push({ key, z: zc, idx: add(key, r.x, zc, 1, Math.PI / 2, -0.1, sy) }); }
       runRecs.push({ r, pcs }); }
@@ -109,15 +130,18 @@ export function createFullerDecor({ group, L2W, rims = () => [], runs = () => []
       const run = (hed ? 'fuller/walls/hedge-2m-h' : 'fuller/walls/cliff-2m-h') + hv, post = (hed ? 'fuller/walls/hedge-post-h' : 'fuller/walls/cliff-post-h') + hv;
       const n = Math.floor(along / 2), rem = along - n * 2, c0 = -along / 2, cy = Math.cos(wv.yaw), sn = Math.sin(wv.yaw), keys0 = new Set();
       const at = c => { const lx = xAxis ? c : 0, lz = xAxis ? 0 : c; return [wv.x + lx * cy + lz * sn, wv.z - lx * sn + lz * cy]; };
+      const bd = hed ? 'fuller/walls/hedge-backdrop-8m-h3.4' : 'fuller/walls/cliff-backdrop-8m-h7', bdH = hed ? 3.4 : 7, ry = wv.yaw + (xAxis ? 0 : Math.PI / 2), bdDone = new Set();
+      if (KL.backdrop && KL.far) for (let j = 0; j + 4 <= n; j += 4) { const [mx, mz] = at(c0 + j * 2 + 4), [ax, az] = at(c0 + j * 2), [bx, bz] = at(c0 + j * 2 + 8); // l20s: an 8 m stretch whose ends + middle are all far = one backdrop
+        if (Math.min(dRoute(mx, mz), dRoute(ax, az), dRoute(bx, bz)) <= KL.far) continue; add(bd, mx, mz, 1, ry, wv.bot, wv.T / bdH); keys0.add(bd); for (let q = j; q < j + 4; q++) bdDone.add(q); }
       for (let k = 0; k < stack; k++) { const yo = wv.bot + k * hs;
-        for (let i = 0; i < n; i++) { const [px, pz] = at(c0 + 1 + i * 2); add(run, px, pz, 1, wv.yaw + (xAxis ? 0 : Math.PI / 2), yo, sy); keys0.add(run); }
-        if (rem > 0.2) { const [px, pz] = at(c0 + n * 2 + rem / 2); add(post, px, pz, 1, wv.yaw, yo, sy); keys0.add(post); } }
+        for (let i = 0; i < n; i++) { if (bdDone.has(i)) continue; const [px, pz] = at(c0 + 1 + i * 2), kk = farK(run, px, pz, KL.top && k > 0); add(kk, px, pz, 1, ry, yo, sy); keys0.add(kk); }
+        if (rem > 0.2) { const [px, pz] = at(c0 + n * 2 + rem / 2), kk = farK(post, px, pz, KL.top && k > 0); add(kk, px, pz, 1, wv.yaw, yo, sy); keys0.add(kk); } }
       wallRecs.push({ wv, keys: [...keys0] }); }
     // short faded walls: only kit keys already placed above (so 0 new draws); n pieces stretched to fit, stacked like long walls
     for (const wv of SW) { const hed = wv.look === 'hedge', V3 = hed ? [1.6, 2.2, 3.4] : [2, 4, 7], pre = hed ? 'fuller/walls/hedge-2m-h' : 'fuller/walls/cliff-2m-h';
-      const have = V3.filter(h => byKey.has(pre + h)); if (!have.length) continue;
+      const kOf = h => byKey.has(pre + h) ? pre + h : pre + h + '-far', have = V3.filter(h => byKey.has(kOf(h))); if (!have.length) continue; // l20s: or its far silhouette
       const along = Math.max(wv.w, wv.d), xAxis = wv.w >= wv.d, stack = Math.max(1, Math.ceil(wv.T / (have[have.length - 1] * 1.25))), hs = wv.T / stack;
-      const hv = have.reduce((a, b) => Math.abs(b - hs) < Math.abs(a - hs) ? b : a), sy = hs / hv, key = pre + hv, n = Math.max(1, Math.round(along / 2)), sc = along / (2 * n);
+      const hv = have.reduce((a, b) => Math.abs(b - hs) < Math.abs(a - hs) ? b : a), sy = hs / hv, key = kOf(hv), n = Math.max(1, Math.round(along / 2)), sc = along / (2 * n);
       const cy = Math.cos(wv.yaw), sn = Math.sin(wv.yaw), at = c => { const lx = xAxis ? c : 0, lz = xAxis ? 0 : c; return [wv.x + lx * cy + lz * sn, wv.z - lx * sn + lz * cy]; }, pcs = [];
       for (let k = 0; k < stack; k++) for (let i = 0; i < n; i++) { const [px, pz] = at(-along / 2 + sc * (1 + 2 * i)); pcs.push({ key, idx: add(key, px, pz, sc, wv.yaw + (xAxis ? 0 : Math.PI / 2), wv.bot + k * hs, sy) }); }
       shortRecs.push({ wv, pcs }); }
@@ -139,28 +163,34 @@ export function createFullerDecor({ group, L2W, rims = () => [], runs = () => []
         let t2 = 0; keys.forEach((k, ki) => { if (thin(k)) t2 += tpi[ki] * byKey.get(k).length; }); thinned.after = Math.round(t2); } }
     root = new THREE.Group(); root.name = 'fullerDecor:' + levelId;
     const M = new THREE.Matrix4(), Q4 = new THREE.Quaternion(), S = new THREE.Vector3(), V = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
-    let draws = 0, inst = 0; const imsByKey = new Map();
+    let draws = 0, inst = 0, buckets = 0; const imsByKey = new Map(), slots = new Map(); // slots: key -> per placement [{ im, i }] (fade kits)
     keys.forEach((key, ki) => {
       const pl = key === (lm && lm.key) && !byKey.has(key) ? [[lm.x, lm.z, lm.s ?? 1, lm.yaw || 0]] : byKey.get(key);
-      for (const part of P[ki]) {
-        const im = new THREE.InstancedMesh(part.geo, part.mat, pl.length); im.name = 'fuller:' + key.split('/').pop();
+      // l20s: wall-kit keys split into KL.bucket-sized cells (one InstancedMesh per cell per part) so far cells cull; everything else = 1 cell
+      const cells = new Map(), bk = KL.bucket && /^fuller\/walls\//.test(key) ? KL.bucket : 0;
+      pl.forEach((p, i) => { const c = bk ? Math.floor(p[0] / bk) + ':' + Math.floor(p[1] / bk) : '0'; if (!cells.has(c)) cells.set(c, []); cells.get(c).push(i); });
+      const sl0 = pl.map(() => []); slots.set(key, sl0); if (cells.size > 1) buckets += cells.size;
+      for (const part of P[ki]) for (const idxs of cells.values()) {
+        const im = new THREE.InstancedMesh(part.geo, part.mat, idxs.length); im.name = 'fuller:' + key.split('/').pop();
         im.castShadow = false; im.receiveShadow = true; im.userData.fullerDecor = true; im.userData.noOutline = true;
-        pl.forEach(([x, z, s, yaw, yo, sy, sl], i) => { const w = L2W(x, z, yo || 0); V.set(w.x, w.y, w.z); Q4.setFromAxisAngle(Y, yaw); S.set(s * (sl || 1), s * (sy || 1), s); M.compose(V, Q4, S).multiply(part.m4); im.setMatrixAt(i, M); });
+        idxs.forEach((pi, i) => { const [x, z, s, yaw, yo, sy, sl] = pl[pi]; const w = L2W(x, z, yo || 0); V.set(w.x, w.y, w.z); Q4.setFromAxisAngle(Y, yaw); S.set(s * (sl || 1), s * (sy || 1), s); M.compose(V, Q4, S).multiply(part.m4); im.setMatrixAt(i, M); sl0[pi].push({ im, i }); });
         im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere(); im.computeBoundingBox?.(); im.frustumCulled = true;
-        root.add(im); draws++; inst += pl.length; if (!imsByKey.has(key)) imsByKey.set(key, []); imsByKey.get(key).push(im);
+        root.add(im); draws++; inst += idxs.length; if (!imsByKey.has(key)) imsByKey.set(key, []); imsByKey.get(key).push(im);
       }
     });
+    const kitOf = (key, idx) => slots.get(key)[idx].map(({ im, i }) => { const m = new THREE.Matrix4(); im.getMatrixAt(i, m); return { im, i, base: m }; });
     group.add(root);
     const A2 = anchor();
     for (const { r, pcs } of runRecs) { if (!pcs.every(p => (imsByKey.get(p.key) || []).length)) continue;
       for (const im of r.ims) im.visible = false;
       for (const e of r.fadeEs) { const zc = (e.z0 + e.z1) / 2 - A2.z; let best = pcs[0]; for (const p of pcs) if (Math.abs(p.z - zc) < Math.abs(best.z - zc)) best = p;
-        e.kit = imsByKey.get(best.key).map(im => { const m = new THREE.Matrix4(); im.getMatrixAt(best.idx, m); return { im, i: best.idx, base: m }; }); } }
+        e.kit = kitOf(best.key, best.idx); } }
     for (const { wv, keys: ks } of wallRecs) if (ks.every(k => (imsByKey.get(k) || []).length)) wv.m.visible = false;
     for (const { wv, pcs } of shortRecs) { if (!pcs.every(p => (imsByKey.get(p.key) || []).length)) continue; wv.m.visible = false; if (wv.cap) wv.cap.visible = false;
-      if (wv.fade) wv.fade.kit = pcs.flatMap(p => imsByKey.get(p.key).map(im => { const m = new THREE.Matrix4(); im.getMatrixAt(p.idx, m); return { im, i: p.idx, base: m }; })); }
-    if (R.length && byKey.has('fuller/walls/hedge-2m-h1.6')) { const ok = P[keys.indexOf('fuller/walls/hedge-2m-h1.6')]; if (ok && ok.length) for (const r of R) r.m.visible = false; }
-    info = { levelId, keys: keys.length, draws, inst, tier: tn, shortWalls: shortRecs.length, thinned };
+      if (wv.fade) wv.fade.kit = pcs.flatMap(p => kitOf(p.key, p.idx)); }
+    { const rk = ['fuller/walls/hedge-2m-h1.6', 'fuller/walls/hedge-2m-h1.6-far'].filter(k => byKey.has(k)); // l20s: near and/or far rim pieces
+      if (R.length && rk.length && rk.every(k => (P[keys.indexOf(k)] || []).length)) for (const r of R) r.m.visible = false; }
+    info = { levelId, keys: keys.length, draws, inst, tier: tn, shortWalls: shortRecs.length, thinned, windows: winUsed.size + '/' + wins.length, kitLod: KL.far || KL.top || KL.bucket ? KL : null, buckets };
     if (typeof window !== 'undefined') window.__fullerDecor = info;
     return info;
   }
