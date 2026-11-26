@@ -3349,6 +3349,7 @@ export function createZones(scene, host) {
     try { fdecor.build(pid); } catch (e) {}
     installFallbackHooks({ zoneGroup: group, scene }); babyMixers.length = 0; pipDone = new Set(); pipPend = null; pipSigT = {}; picked = 0; petalV = 0; keyDone = false; t = 0; lastProg = 0; hintT = 0; hintCool = new Map(); hintSpr = {}; hintSt = null; try { clearWrongHint(); } catch (e) {}
     if (recipe.ambience) ctx.audio?.levelAmb?.(recipe.ambience);
+    try { ctx.audio?.prime?.('ui2/journal-chime'); } catch (e) {} // l20s B2: the first 'New friend' chime was lost to the lazy-load cutoff (audio.js sample)
     A = { x: anchor.x, z: anchor.z };
     baseY = (ctx.meadowHeightAt || ctx.heightAt)(A.x, A.z);
     buildTerrainMesh(terrainFrom(recipe), recipe.bounds);

@@ -133,17 +133,24 @@ export function createAudio() {
     /** t31+: recorded one-shot from public/audio/sfx/<cat>/<name>.ogg (Beans, -18 LUFS). Missing file = silent. vol kept modest. */
     sample(name, vol = 0.5, rate = 1) {
       if (!ctx || muted) return;
+      const e = api.prime(name, vol, rate);
+      if (!e.buf) { e.want = ctx.currentTime; e.vol = vol; e.rate = rate; return; }
+      const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = e.buf; s.playbackRate.value = rate; g.gain.value = vol; s.connect(g); g.connect(/^ui2?\//.test(name) && bus.ui ? bus.ui : sfxOut()); s.start();
+    },
+    /** l20s B2: fetch + decode a one-shot ahead of its first use (e.g. ui2/journal-chime at level start) so the first play is not lost to the 0.25 s lazy-load cutoff. */
+    prime(name) {
+      if (!ctx) return { buf: null };
       let e = samples.get(name);
       if (!e) {
         e = { buf: null }; samples.set(name, e);
         // Act 3 cues are Opus .ogg + AAC .m4a (Beans re-encode); older one-shots are Vorbis .ogg + .m4a. An .ogg that will not decode retries the .m4a once.
         const ext0 = /^(act3|online)\//.test(name) ? EXT : EXT_SFX, url = x => import.meta.env.BASE_URL + 'audio/sfx/' + name + '.' + x;
         const load = x => fetch(url(x)).then(r => r.ok ? r.arrayBuffer() : null).then(a => a && ctx.decodeAudioData(a));
-        load(ext0).catch(() => ext0 === 'ogg' ? load('m4a') : null).then(b => { e.buf = b || null; if (b && e.want && ctx.currentTime - e.want < 0.25) api.sample(name, vol, rate); }).catch(() => {});
+        load(ext0).catch(() => ext0 === 'ogg' ? load('m4a') : null).then(b => { e.buf = b || null; if (b && e.want && ctx.currentTime - e.want < 0.25) { e.want = 0; api.sample(name, e.vol, e.rate); } }).catch(() => {});
       }
-      if (!e.buf) { e.want = ctx.currentTime; return; }
-      const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = e.buf; s.playbackRate.value = rate; g.gain.value = vol; s.connect(g); g.connect(/^ui2?\//.test(name) && bus.ui ? bus.ui : sfxOut()); s.start();
+      return e;
     },
+    primed: name => !!(samples.get(name) && samples.get(name).buf),
     startLoop: startSfxLoop,
     stopLoop: stopSfxLoop,
     blip(n = 0) { if (!ctx || muted) return; const t = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'sine'; o.frequency.setValueAtTime(520 * Math.pow(1.0595, (n * 2) % 14), t); o.frequency.exponentialRampToValueAtTime(1100 * Math.pow(1.0595, (n * 2) % 14), t + 0.12); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.18, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.28); o.connect(g).connect(sfxOut()); o.start(t); o.stop(t + 0.3); },
