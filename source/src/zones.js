@@ -785,8 +785,12 @@ export function createZones(scene, host) {
       o.scale.set(w / sz.x, h / sz.y, d / sz.z);
       const bb2 = new THREE.Box3().setFromObject(o), c = bb2.getCenter(new THREE.Vector3());
       o.position.set(-c.x, -bb2.min.y, -c.z);
-      const wrap = new THREE.Group(); wrap.add(o); wrap.position.y = -h / 2; styleNew(wrap); holder.add(wrap); lodify(o, key); // polish4: lod-map.json levels
+      const wrap = new THREE.Group(); wrap.add(o); wrap.position.y = -h / 2; styleNew(wrap);
+      const sk = (fallback && fallback.userData && fallback.userData.seasonTint) || (holder.userData && holder.userData.seasonTint);
+      if (sk) wrap.userData.seasonTint = sk;
+      holder.add(wrap); lodify(o, key); // polish4: lod-map.json levels
       if (fallback) fallback.visible = false;
+      if (a2 && a2.season === 'winter') try { tintSeasonal('winter'); } catch (e) {} // l20t: late GLB trees pick up the winter tint
     });
   }
   function addSolid(s) { ctx.phys.addDyn(s); solids.push(s); return s; }
@@ -835,7 +839,11 @@ export function createZones(scene, host) {
       m.position.set(A.x + x, g + bot + T / 2, A.z + z); m.rotation.y = o.yaw || 0; m.userData.noCast = true; m.castShadow = false;
       if (!o.hidden) {
         group.add(m);
-        if (o.look === 'hedge' || o.look === 'leaf') { const cap = new THREE.Mesh(new THREE.BoxGeometry(w + 0.12, 0.25, d + 0.12), mat(o.look === 'leaf' ? 0x4f9a3e : COL.hedgeTop)); cap.position.set(A.x + x, g + top + 0.08, A.z + z); group.add(cap); }
+        const lk = o.look;
+        if (lk === 'hedge' || lk === 'leaf') m.userData.seasonTint = 'leaf';
+        else if (lk === 'cliff' || lk === 'stone' || lk === 'snow' || lk == null) m.userData.seasonTint = 'block';
+        else if (lk === 'bark' || lk === 'wood' || lk === 'log') m.userData.seasonTint = 'bark';
+        if (o.look === 'hedge' || o.look === 'leaf') { const cap = new THREE.Mesh(new THREE.BoxGeometry(w + 0.12, 0.25, d + 0.12), mat(o.look === 'leaf' ? 0x4f9a3e : COL.hedgeTop)); cap.position.set(A.x + x, g + top + 0.08, A.z + z); cap.userData.seasonTint = 'cap'; group.add(cap); }
         if (o.look === 'glass') { m.material = new THREE.MeshLambertMaterial({ color: 0xcff0ff, transparent: true, opacity: 0.35 }); }
       } else m.visible = false;
       const s = addSolid({ type: 'box', x: A.x + x, z: A.z + z, hx: w / 2, hz: d / 2, yaw: -(o.yaw || 0), y0: g + bot, top: g + top, kind: 'zone' });
@@ -888,6 +896,8 @@ export function createZones(scene, host) {
         return im;
       };
       const imB = mk(boxes, col), imC = mk(caps, topC);
+      if (imB) imB.userData.seasonTint = look === 'snow' ? 'block' : 'leaf';
+      if (imC) imC.userData.seasonTint = 'cap';
       fadeEs.forEach((e, i) => { e.ims = [imB, imC].filter(Boolean); e.bases = [boxes[i] && boxes[i].base, caps[i] && caps[i].base]; });
       if (look === 'hedge') hedgeRuns.push({ x, z0, z1, h, fadeEs, ims: [imB, imC].filter(Boolean), gaps }); // l20p: fuller-decor swaps the visuals for the hedge kit
     },
@@ -903,19 +913,19 @@ export function createZones(scene, host) {
         const g = gy(x, z);
         addSolid({ type: 'box', x: A.x + x, z: A.z + z, hx: ww / 2, hz: dd / 2, yaw: 0, y0: g - 6, top: g + H, kind: 'zone' });
         // low visible hedge so the edge reads
-        const m = new THREE.Mesh(new THREE.BoxGeometry(ww, 1.6, dd), mat(COL.hedge)); m.position.set(A.x + x, g + 0.5, A.z + z); group.add(m);
+        const m = new THREE.Mesh(new THREE.BoxGeometry(ww, 1.6, dd), mat(COL.hedge)); m.position.set(A.x + x, g + 0.5, A.z + z); m.userData.seasonTint = 'leaf'; group.add(m);
         rimSpecs.push({ m, x, z, ww, dd }); // l20p: fuller-decor swaps this box for hedge kit pieces once they load
       }
     },
     tree(x, z, s = 1, base = 0, leaf = 0x3f8a35, glb) {
       const g = gy(x, z) + base, trunkH = 2.2 * s, G = new THREE.Group();
-      const trunk = new THREE.Mesh(new THREE.BoxGeometry(0.55 * s, trunkH, 0.55 * s), mat(0x6b4a30)); trunk.position.y = trunkH / 2; G.add(trunk);
-      const c1 = new THREE.Mesh(new THREE.BoxGeometry(2.4 * s, 1.8 * s, 2.4 * s), mat(leaf)); c1.position.y = trunkH + 0.7 * s; G.add(c1);
-      const c2 = new THREE.Mesh(new THREE.BoxGeometry(1.5 * s, 1.2 * s, 1.5 * s), mat(0x4fa044)); c2.position.y = trunkH + 1.9 * s; G.add(c2);
-      G.position.set(A.x + x, g, A.z + z); group.add(G);
+      const trunk = new THREE.Mesh(new THREE.BoxGeometry(0.55 * s, trunkH, 0.55 * s), mat(0x6b4a30)); trunk.position.y = trunkH / 2; trunk.userData.seasonTint = 'bark'; G.add(trunk);
+      const c1 = new THREE.Mesh(new THREE.BoxGeometry(2.4 * s, 1.8 * s, 2.4 * s), mat(leaf)); c1.position.y = trunkH + 0.7 * s; c1.userData.seasonTint = 'leaf'; G.add(c1);
+      const c2 = new THREE.Mesh(new THREE.BoxGeometry(1.5 * s, 1.2 * s, 1.5 * s), mat(0x4fa044)); c2.position.y = trunkH + 1.9 * s; c2.userData.seasonTint = 'leaf'; G.add(c2);
+      G.userData.seasonTint = 'tree'; G.position.set(A.x + x, g, A.z + z); group.add(G);
       const ts = addSolid({ type: 'cyl', x: A.x + x, z: A.z + z, r: 0.4 * s, y0: g - 1, top: g + trunkH + 0.2, kind: 'zone' });
       const e = { roots: [G], x0: A.x + x - 1.5 * s, x1: A.x + x + 1.5 * s, z0: A.z + z - 1.5 * s, z1: A.z + z + 1.5 * s, y0: g + 0.6, y1: g + trunkH + 2.8 * s, a: 1 }; fades.push(e); ts.fadeM = e;
-      if (glb) { const H = new THREE.Group(); H.position.set(A.x + x, g + 2.4 * s, A.z + z); group.add(H); e.roots.push(H); dress(H, G, GLB.tree, 3 * s, 4.8 * s, 3 * s); }
+      if (glb) { const H = new THREE.Group(); H.userData.seasonTint = 'tree'; H.position.set(A.x + x, g + 2.4 * s, A.z + z); group.add(H); e.roots.push(H); dress(H, G, GLB.tree, 3 * s, 4.8 * s, 3 * s); }
     },
     sunflower(x, z) {
       const g = gy(x, z), G = new THREE.Group();
@@ -2108,6 +2118,95 @@ export function createZones(scene, host) {
     if (!quiet && m === 'night' && (S.en || []).some(e => e.kind === 'owl')) ctx.audio?.sample?.('act3/owl-hoot', 0.4); // polish4
     if (!quiet) tst(m === 'night' ? '🌙 Night! The owl wakes up…' : m === 'dusk' ? '🌇 Dusk! The owl is drowsy…' : '☀️ Day! The owl dozes off.', 2000);
   }
+  // l20t: winter also retints the level's box trees and boundary blocks (not just the ground),
+  // matching fuller-lite frost hedges (white lip + frosted sage). Shared material colour /
+  // emissive only — no new meshes, no per-instance clones, +0 draws. Fuller kit and petals left alone.
+  const seasonalMats = [];
+  let seasonTintApplied = false;
+  const _fc = new THREE.Color(), _fe = new THREE.Color();
+  const FROST = {
+    leaf: 0xc5d4c4, leafEm: 0x9ab0c8, leafEi: 0.28, leafK: 0.55,
+    cap: 0xe8eef4, capEm: 0xd0d8e4, capEi: 0.32, capK: 0.75,
+    block: 0xc8cdd6, blockEm: 0x9ab0c8, blockEi: 0.18, blockK: 0.45,
+    bark: 0xb89a8c, barkEm: 0x8a7a78, barkEi: 0.10, barkK: 0.28,
+    tex: 0xd0d8d4, texEm: 0x9ab0c8, texEi: 0.14, texK: 0.32,
+    imLeaf: 0xc5d4c4, imBark: 0xcbb8b0,
+  };
+  function restoreSeasonal() {
+    for (const m of seasonalMats) {
+      if (!m || !m.userData || !m.userData._sumCol) continue;
+      m.color.copy(m.userData._sumCol);
+      if (m.emissive) m.emissive.copy(m.userData._sumEm);
+      m.emissiveIntensity = m.userData._sumEi;
+      m.needsUpdate = true;
+      m.userData._winterOn = false;
+    }
+    seasonTintApplied = false;
+  }
+  function rememberSeasonal(m) {
+    if (!m || !m.color || (m.userData && m.userData._sumCol)) return;
+    if (!m.userData) m.userData = {};
+    m.userData._sumCol = m.color.clone();
+    m.userData._sumEm = m.emissive ? m.emissive.clone() : new THREE.Color(0);
+    m.userData._sumEi = m.emissiveIntensity || 0;
+    seasonalMats.push(m);
+  }
+  function frostKind(kind, m) {
+    if (m && m.map && (kind === 'leaf' || kind === 'bark' || kind === 'tree' || kind === 'tex')) return 'tex';
+    return kind;
+  }
+  function frostMat(m, kind) {
+    if (!m || !m.color) return;
+    rememberSeasonal(m);
+    kind = frostKind(kind, m);
+    if (m.userData._winterOn === kind) return;
+    const col = m.userData._sumCol, em = m.userData._sumEm, ei = m.userData._sumEi;
+    if (kind === 'imLeaf') {
+      m.color.setHex(FROST.imLeaf);
+      if (m.emissive) m.emissive.setHex(FROST.leafEm);
+      m.emissiveIntensity = FROST.leafEi;
+    } else if (kind === 'imBark') {
+      m.color.setHex(FROST.imBark);
+      if (m.emissive) m.emissive.setHex(FROST.barkEm);
+      m.emissiveIntensity = FROST.barkEi;
+    } else {
+      const key = (kind === 'cap' || kind === 'block' || kind === 'bark' || kind === 'tex') ? kind : 'leaf';
+      m.color.copy(col).lerp(_fc.setHex(FROST[key]), FROST[key + 'K']);
+      if (m.emissive) m.emissive.copy(em).lerp(_fe.setHex(FROST[key + 'Em']), 0.7);
+      m.emissiveIntensity = Math.max(ei, FROST[key + 'Ei']);
+    }
+    m.needsUpdate = true;
+    m.userData._winterOn = kind;
+  }
+  function seasonKindOf(o) {
+    if (o.userData && o.userData.seasonTint && o.userData.seasonTint !== 'tree') return o.userData.seasonTint;
+    let k = o.userData && o.userData.seasonTint;
+    for (let p = o.parent; !k && p; p = p.parent) k = p.userData && p.userData.seasonTint;
+    if (!k) return null;
+    if (k === 'tree' || k === 'leaf' || k === 'bark') {
+      const m = Array.isArray(o.material) ? o.material[0] : o.material;
+      if (m && m.map) return 'tex';
+      if (m && m.color) {
+        const { r, g, b } = m.color;
+        if (g > r * 1.05 && g > b * 0.9) return 'leaf';
+        if (r > 0.28 && r >= g && g < 0.6) return 'bark';
+      }
+      return k === 'bark' ? 'bark' : 'leaf';
+    }
+    return k;
+  }
+  function tintSeasonal(s) {
+    restoreSeasonal();
+    if (s !== 'winter' || !group) { seasonTintApplied = s !== 'winter'; return; }
+    group.traverse(o => {
+      if (!(o.isMesh || o.isInstancedMesh) || o.userData.fullerDecor || o.userData.terrain) return;
+      const kind = seasonKindOf(o);
+      if (!kind) return;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      for (const mm of mats) frostMat(mm, kind);
+    });
+    seasonTintApplied = true;
+  }
   function setSeason(s, quiet) {
     const S = AA(); if (S.season === s) { if (!quiet) tst(`${s} already`, 900); return; } S.season = s;
     for (const k of ['summer', 'winter', 'spring']) setSig(k, k === s);
@@ -2120,6 +2219,7 @@ export function createZones(scene, host) {
       else if (s === 'spring') { m.color.set(0xdfffd0); m.emissive = new THREE.Color(0x203010); m.emissiveIntensity = 0.3; m.needsUpdate = true; }
       else { m.color.set(0xffffff); m.emissive = new THREE.Color(0); m.emissiveIntensity = 0; m.needsUpdate = true; }
     }
+    try { if (matLive) tintSeasonal(s); } catch (e) {} // l20t: mid-play bells (load applies after styleScene via primeReady undo)
     if (!quiet) tst({ summer: '☀️ Summer! The creek flows — logs can float.', winter: '❄️ Winter! The creek freezes, snow hides your scent.', spring: '🌱 Spring! Mud for sliding and vines can grow.' }[s], 2400);
   }
   // S4 Master Bell — shared A/B/C table (act3-integration.md, act3-levels-22-24.md §1.1). Writes only per-level S.season / S.time / S.wind.
@@ -2896,6 +2996,7 @@ export function createZones(scene, host) {
       }
     }
     trunk.count = ti; canopy.count = ci; bush.count = bi; flower.count = fi;
+    trunk.userData.seasonTint = 'imBark'; canopy.userData.seasonTint = 'imLeaf'; bush.userData.seasonTint = 'imLeaf'; // l20t: winter-tint the leafy frame (not flowers)
     for (const im of [trunk, canopy, bush, flower]) { im.instanceMatrix.needsUpdate = true; im.instanceColor.needsUpdate = true; group.add(im); }
   }
   function tst(s, d) { if (recipe && recipe.kid) return; ctx.toast(s, d); emitNet('toast', { text: s, ms: d }); }
@@ -2927,6 +3028,7 @@ export function createZones(scene, host) {
   }
   const say = (s, d = 2200) => { if (t - msgT > 1.6) { msgT = t; tst(s, d); } };
   function clear() {
+    try { restoreSeasonal(); } catch (e) {}
     setCaveLevel(false); setFullerLevel(null); try { fdecor && fdecor.clear(); } catch (e) {}
     WATER_RECTS.length = 0; setZoneHeight(null);
     sampleH = null; waterMeshes = []; caveChunks = [];
@@ -4476,7 +4578,7 @@ export function createZones(scene, host) {
       }
       for (const o of set) { group.add(o); temp.push(o); }
     } catch (e) {}
-    const undo = () => { for (const o of hidden) { if (o.userData.show) o.userData.show(false); else o.visible = false; } for (const o of temp) { if (o && o._iconUnwarm) o._iconUnwarm(); else o.parent?.remove(o); } };
+    const undo = () => { try { tintSeasonal((a2 && a2.season) || 'summer'); } catch (e) {} for (const o of hidden) { if (o.userData.show) o.userData.show(false); else o.visible = false; } for (const o of temp) { if (o && o._iconUnwarm) o._iconUnwarm(); else o.parent?.remove(o); } };
     if (!recipe.kid) return undo;
     if (!kid) kidInit();
     for (const G of kid.trails) { if (!G.visible) { G.visible = true; hidden.push(G); } }
@@ -4535,6 +4637,7 @@ export function createZones(scene, host) {
     skipKid() { if (!recipe || !recipe.kid || !recipe.act2 || keyDone) return false; complete('Trail skipped'); return true; },
     toggleSneak(v) { if (!a2 || !recipe?.act2) return false; sneak = v == null ? !sneak : !!v; const bp = ctx.getP(); if (bp) bp.sneak = sneak; ctx.onSneak?.(sneak); tst(sneak ? '🐾 Sneaking: slow, quiet paws' : '🏃 Walking normally', 1200); return sneak; }, sneakOn: () => { const bp = ctx.getP(); return !!(a2 && (bp && bp.sneak || sneak)); }, isAct2: () => !!(a2 && recipe && recipe.act2),
     setAct2Night: v => { if (a2) setNightA2(!!v); },
+    setAct2Season: s => { if (a2) setSeason(s, true); return a2 ? a2.season : null; },
     flagBack, callEscort, getA2: () => a2, aimMirror: (id) => { const m = a2 && a2.mirrors.find(q => q.id === id); if (!m) return null; aimMirror(m); return m.k; }, throwToolAt: (kind, lx, lz) => throwTool(kind, A.x + lx, A.z + lz),
     placeEscort(i, lx, lz) { const b = a2 && a2.escorts[i]; if (!b) return false; b.x = A.x + lx; b.z = A.z + lz; b.y = ctx.heightAt(b.x, b.z); b.hide = false; b.stuckFor = 0; b.lagFor = 0; if (b.G) b.G.position.set(b.x, b.y, b.z); return true; },
     escort: () => a2 ? a2.escorts.map(b => ({ kind: b.kind, glb: b.G.userData.babyGlb || null, x: +(b.x - A.x).toFixed(2), z: +(b.z - A.z).toFixed(2), y: +b.y.toFixed(2), called: !!b.called, following: !!b.following, hide: !!b.hide, leadBody: b.leadBody || null })) : [], escortLead: () => a2 ? a2.escorts.map(b => ({ x: b.x, y: b.y, z: b.z, called: !!b.called, following: !!b.following, hide: !!b.hide, leadBody: b.leadBody || null })) : [], heldTool: () => a2 ? a2.heldTool : null,

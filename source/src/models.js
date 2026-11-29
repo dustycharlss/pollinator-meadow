@@ -14,6 +14,15 @@ function assetURL(rel) {
   const base = (typeof document !== 'undefined' && document.baseURI) ? document.baseURI : (BASE || './');
   try { return new URL(path, base).href; } catch (e) { return path; }
 }
+manager.setURLModifier((url) => {
+  // l20t (Squid): Kenney / three-class GLBs ask for relative Textures/colormap.png, which can
+  // resolve against the page or <base href> (staging slugs) instead of models/three-class/.
+  const s = String(url || '');
+  if (/Textures\/colormap\.png(?:\?|#|$)/i.test(s) && !/models\/three-class\/Textures\/colormap\.png/i.test(s)) {
+    return assetURL((BASE || './') + 'models/three-class/Textures/colormap.png');
+  }
+  return url;
+});
 function loadAsyncRetry(url, tries = 3) {
   return loader.loadAsync(url).catch(e => {
     const msg = String((e && e.message) || e);
