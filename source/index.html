@@ -1173,8 +1173,11 @@ body:not(.inRound) #bFlag{display:none!important}
 #btns #bAct[data-cls="trickster"].on{background:url(ui/fuller-l20t/hud/btn-action-trickster-on.png) center/100% 100% no-repeat;background-image:image-set(url(ui/fuller-l20t/hud/btn-action-trickster-on.png) 1x,url(ui/fuller-l20t/hud/btn-action-trickster-on@2x.png) 2x)}
 #btns #bAct[data-cls="trickster"].cd,#btns #bAct[data-cls="trickster"]:disabled{background:url(ui/fuller-l20t/hud/btn-action-trickster-disabled.png) center/100% 100% no-repeat;background-image:image-set(url(ui/fuller-l20t/hud/btn-action-trickster-disabled.png) 1x,url(ui/fuller-l20t/hud/btn-action-trickster-disabled@2x.png) 2x)}
 /* l20u (Squid): keep plate fill #3aa87a; dark ink rim so the plate edge reads against mint grass (#748b7e). 0 extra draws (CSS). */
+/* l20v F4 (Fern): the plate art is a rounded square (corner r ≈ 18px on the 64px asset, 19px at 68px), but
+   the button was border-radius:50%, so the ink rim was a circle and left a thin grass crescent in the corners.
+   Match the rim to the plate; keep #3b2614. Assets stay on ui/fuller-l20t/. */
 #btns #bAct[data-cls="trickster"],#btns #bAct[data-cls="trickster"]:active,#btns #bAct[data-cls="trickster"].on,#btns #bAct[data-cls="trickster"].cd,#btns #bAct[data-cls="trickster"]:disabled{
-  outline:3px solid #3b2614;outline-offset:-1px;box-shadow:0 0 0 2px #3b2614}
+  border-radius:19px;outline:3px solid #3b2614;outline-offset:-2px;box-shadow:0 0 0 2px #3b2614}
 /* l20t (Squid): trickster plate is now #3aa87a; replace the ⛏️ emoji (brown, gray ΔE 8.1 vs bruiser 🍯) with a forest-green pickaxe #165c3a */
 #btns #bAct[data-cls="trickster"] #actEm{display:inline-block;width:24px;height:24px;font-size:0;line-height:0;vertical-align:middle;background:url(ui/fuller-l20t/icons/act-dig.png) center/contain no-repeat;background-image:image-set(url(ui/fuller-l20t/icons/act-dig.png) 1x,url(ui/fuller-l20t/icons/act-dig@2x.png) 2x)}
 #btns #bAct[data-cls="bruiser"]{background:url(ui/fuller/hud/btn-action-bruiser-normal.png) center/100% 100% no-repeat;background-image:image-set(url(ui/fuller/hud/btn-action-bruiser-normal.png) 1x,url(ui/fuller/hud/btn-action-bruiser-normal@2x.png) 2x)}

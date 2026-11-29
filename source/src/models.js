@@ -47,6 +47,44 @@ if (THREE.DefaultLoadingManager && THREE.DefaultLoadingManager !== manager) {
   const older = THREE.DefaultLoadingManager.urlModifier;
   THREE.DefaultLoadingManager.setURLModifier((url) => rewriteColormap(older ? older(url) : url));
 }
+// l20v S1 (Squid l20u): High-only kit/LOD-near GLBs still logged "Couldn't load texture Textures/colormap.png".
+// GLTFLoader resolves the relative URI against the GLB folder *before* the loader (LoaderUtils.resolveURL,
+// not the manager hook). Some High-only loaders also use a private LoadingManager or ImageBitmapLoader
+// created before this module's hook. Patch resolveURL on every manager and File/Image/ImageBitmap/Texture
+// loaders so the rewrite always runs on the final URL, then pass an already-absolute path through.
+(function installColormapHooks() {
+  if (THREE.LoadingManager && THREE.LoadingManager.prototype && !THREE.LoadingManager.prototype.__l20vCm) {
+    const _res = THREE.LoadingManager.prototype.resolveURL;
+    THREE.LoadingManager.prototype.resolveURL = function (url) {
+      const u = _res ? _res.call(this, url) : url;
+      return rewriteColormap(u);
+    };
+    THREE.LoadingManager.prototype.__l20vCm = true;
+  }
+  const patchLoad = (Ctor) => {
+    if (!Ctor || !Ctor.prototype || Ctor.prototype.__l20vCm) return;
+    const orig = Ctor.prototype.load;
+    if (typeof orig !== 'function') return;
+    Ctor.prototype.load = function (url, onLoad, onProgress, onError) {
+      let u = url === undefined ? '' : url;
+      if (this.path) u = this.path + u;
+      if (this.manager && this.manager.resolveURL) u = this.manager.resolveURL(u);
+      u = rewriteColormap(u);
+      const savedPath = this.path;
+      const mgr = this.manager;
+      const savedRes = mgr && mgr.resolveURL;
+      this.path = '';
+      if (mgr) mgr.resolveURL = (x) => x;
+      try { return orig.call(this, u, onLoad, onProgress, onError); }
+      finally { this.path = savedPath; if (mgr) mgr.resolveURL = savedRes; }
+    };
+    Ctor.prototype.__l20vCm = true;
+  };
+  patchLoad(THREE.FileLoader);
+  patchLoad(THREE.TextureLoader);
+  patchLoad(THREE.ImageLoader);
+  patchLoad(THREE.ImageBitmapLoader);
+})();
 function loadAsyncRetry(url, tries = 3) {
   return loader.loadAsync(url).catch(e => {
     const msg = String((e && e.message) || e);

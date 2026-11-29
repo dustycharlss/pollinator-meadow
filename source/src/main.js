@@ -1503,6 +1503,10 @@ function startValleyPatch(patchId, opts = {}) {
   const unculled = [], hiddenSpr = []; // hiddenSpr: scene-level pooled sprites (species marks, icons) shown later
   try {
     look.styleScene();
+    // l20v F3 (Fern): first winter switch compiled 1 new program because tint clones were
+    // created in primeReadyVisuals' undo *after* this warm render. Apply winter tint now so
+    // those clones compile here; undo restores the level's start season (0 new programs on flip).
+    try { zones?.warmSeasonTint?.(); } catch (e) {}
     updateCamera(0);
     // Only the level's own content (not the hidden-away sandbox meadow, whose programs a level never uses).
     for (const o of scene.children) if (o.isSprite && !o.visible) { o.visible = true; hiddenSpr.push(o); }

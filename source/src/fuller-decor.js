@@ -65,10 +65,10 @@ export const CUTS = {
   moon_meadow: { low: { kitLod: LOW_FAR }, all: { kitLod: KLF } },
   sunny_hollow: { low: { kitLod: LOW_FAR, trisCap: 27000, foliage: 0.50 }, all: { kitLod: KLF, trisCap: 27000 } }, // l20u Low foliage 0.50 (76.2k after allFar+ground64)
   windy_rise: { low: { kitLod: LOW_FAR, trisCap: 34000 }, all: { kitLod: KLF, trisCap: 34000 } },
-  bramble_patch: { low: { kitLod: LOW_FAR, trisCap: 21000, foliage: 0.46 }, all: { kitLod: BAND2, trisCap: 21000 } }, // l20u Low foliage 0.46 (0.50 was 69,854; Fern K per-level mix +342 to 70,196; keep all 6 species at 1, trim foliage ~400 tris)
-  sunbeam_grove: { low: { kitLod: LOW_FAR, trisCap: 21000, foliage: 0.52 }, all: { kitLod: BAND2, trisCap: 21000 } }, // l20u Low foliage 0.52 (76.0k after allFar+ground64)
-  weathervane_hill: { low: { kitLod: LOW_FAR, trisCap: 24000, foliage: 0.80 }, all: { kitLod: BAND2, trisCap: 24000 } }, // l20u Low allFar + foliage 0.80 (71.8k after allFar+ground64). High unchanged BAND2
-  owl_wood: { low: { kitLod: LOW_FAR }, all: { kitLod: BAND2 } },
+  bramble_patch: { low: { kitLod: LOW_FAR, trisCap: 21000, foliage: 0.30 }, all: { kitLod: BAND2, trisCap: 21000 } }, // l20v L1: foliage 0.46→0.30 (Beans Low assist portrait 72.5–72.9k). High unchanged.
+  sunbeam_grove: { low: { kitLod: LOW_FAR, trisCap: 21000, foliage: 0.48 }, all: { kitLod: BAND2, trisCap: 21000 } }, // l20v L1: foliage 0.52→0.48 (Beans Low assist 70.9–71.0k). High unchanged.
+  weathervane_hill: { low: { kitLod: LOW_FAR, trisCap: 24000, foliage: 0.65 }, all: { kitLod: BAND2, trisCap: 24000 } }, // l20v L1: foliage 0.80→0.65 (Beans Low assist 71.4k). High unchanged BAND2
+  owl_wood: { low: { kitLod: LOW_FAR, foliage: 0.95 }, all: { kitLod: BAND2 } }, // l20v L1: add Low foliage 0.95 (Beans assist 70.1k). High unchanged.
   training_garden: { low: { none: true }, all: { trisCap: 38000 } }, // l20s: High assist 116.1k (no wall kit) -> cap // l20n Low 154; l20p 162-163 with the lighter cut (2 clutter sets + vignettes) -> none
   log_jam: { low: { ...LITE, noNooks: true, kitLod: KLF }, all: { kitLod: { ...KLF, band: 14 } } }, // l20u: already under 70k — kitLod unchanged; Low still gets groundSeg default 64 // l20n Low 160 (at budget). l20s: kit LOD (High assist 118.4k -> ~102k); Low kit RESTORED (was none): kit only (LITE) + static far, census Low 154
   festival_glade: { low: { none: true }, all: { kitLod: KLF, trisCap: 31000 } }, // l20s: High assist 127k -> cap // l20n Low 193 (over budget already); l20p 201-210 with decor; ?fuller=0 = 193
@@ -81,7 +81,7 @@ export const CUTS = {
   trailhead_trials: { low: { none: true }, all: { noFrog: true, trisCap: 30000 } }, // l20q H2 (Squid l20p re-check): High assist portrait 205.5k tris vs l20n 72.5k (budget 110k); fuller decor+clutter 131.6k -> trisCap 30k (thinned evenly, draws unchanged)
   // l20n Low 390; l20p c8 403. l20q: the shoreline frog fallback costs +4 draws (High mechanic-landscape 497 vs l20n 494) -> noFrog
   // l20s B4 re-test without noFrog (l20s-dev3, 2 x 16-view census): High 497 / 497 vs l20n 494 -> frog stays off; critter-mix.json drops trailhead's frog so the journal no longer promises one (noFrog kept as a guard)
-  hornet_hedge: { low: { kitLod: LOW_FAR, trisCut: 3000 }, all: { kitLod: BAND1, trisCut: 3000 } }, // l20u Low: allFar; High BAND1 unchanged // l20s: trisCut 6200 -> 3000 (half restored); band on hedge-2m-h2.2 (High assist 115.2k -> 111.4k with no cut). Was:
+  hornet_hedge: { low: { kitLod: LOW_FAR, trisCut: 3000, foliage: 0.85 }, all: { kitLod: BAND1, trisCut: 3000 } }, // l20v L1: add Low foliage 0.85 (Beans assist 70.7–73.6k). High BAND1 + trisCut 3000 unchanged // l20s: trisCut 6200 -> 3000 (half restored); band on hedge-2m-h2.2 (High assist 115.2k -> 111.4k with no cut). Was:
   // hornet_hedge: { all: { trisCut: 6200 } }, // l20r S1 (Squid l20q re-check): the l20q nook slide (z23 -> 20) lets the 3rd nook build (+4 hedge-2m-h3.4 alcove pieces, +1 arch, +1 snail vignette = +4,572 tris) and the l20r bee rig adds ~+1.3k (incl. shadow pass); decor+clutter thinned evenly by 6.2k tris (draws unchanged) so spawn tris <= l20p on High and Low. Reversible with ?cuts=0
 };
 
@@ -180,10 +180,25 @@ export function createFullerDecor({ group, L2W, rims = () => [], runs = () => []
     const bandKeys = KL.band ? keys.filter(k => FARS.has(k) && !frostK(k) && byKey.has(k) && (!KL.bandKeys || KL.bandKeys.some(x => k.endsWith(x)))) : [];
     const [P, PF] = await Promise.all([Promise.all(keys.map(k => partsOf(k, levelId))), Promise.all(bandKeys.map(k => partsOf(k + '-far', levelId)))]); if (my !== token) return null;
     // l20u: cut.foliage = 0..1 keeps that fraction of box-tree / flower-clump / mushroom-cluster instances (Low 70k). >= 1 per key, draws unchanged. ?cuts=0 restores.
+    // l20v S2 (Squid l20u): uniform stride dropped the big near box-tree canopy at sunny_hollow spawn (and can bare
+    // other Low foliage cuts). Always keep foliage within SPAWN_R of home/spawn; apply the fraction to the rest,
+    // targeting the same count as a uniform stride when the near set is smaller than that count.
     const FOLIAGE_RE = /^fuller\/decor\/(box-tree-[sml]|flower-clump|mushroom-cluster)$/;
+    const SPAWN_R = 12;
+    const homeXZ = Array.isArray(L.home) ? L.home : (L.home && (L.home.x != null) ? [L.home.x, L.home.z] : [0, 0]);
     if (cut.foliage != null && cut.foliage < 1) {
       const f = +cut.foliage;
-      keys.forEach(k => { if (!FOLIAGE_RE.test(k) || !byKey.has(k)) return; const pl = byKey.get(k), out = pl.filter((_, i) => Math.floor((i + 1) * f) > Math.floor(i * f)); byKey.set(k, out.length ? out : pl.slice(0, 1)); });
+      const near = p => Math.hypot((p[0] || 0) - (homeXZ[0] || 0), (p[1] || 0) - (homeXZ[1] || 0)) <= SPAWN_R;
+      const stride = (arr, ff) => { const out = arr.filter((_, i) => Math.floor((i + 1) * ff) > Math.floor(i * ff)); return out.length ? out : (arr.length ? arr.slice(0, 1) : out); };
+      keys.forEach(k => {
+        if (!FOLIAGE_RE.test(k) || !byKey.has(k)) return;
+        const pl = byKey.get(k), keptNear = pl.filter(near), far = pl.filter(p => !near(p));
+        const uniform = stride(pl, f), budget = Math.max(uniform.length, keptNear.length);
+        const farBudget = Math.max(0, budget - keptNear.length);
+        const farOut = farBudget <= 0 || !far.length ? [] : (farBudget >= far.length ? far : stride(far, farBudget / far.length).slice(0, farBudget));
+        const out = keptNear.concat(farOut);
+        byKey.set(k, out.length ? out : pl.slice(0, 1));
+      });
     }
     // l20q H2: CUTS trisCap = thin decor + clutter placements evenly (stride sampling, >= 1 per key, so draws are unchanged) until the
     // fuller decor/clutter tris fit the cap. Instanced meshes draw every instance whenever the bounding sphere is in view, so this is the only lever.

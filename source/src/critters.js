@@ -116,16 +116,22 @@ export function createCritters(scene, { heightAt, tier = () => 'med', prep = nul
     batches.length = 0;
   }
   function syncBatches() {
+    // l20v F1 (Fern): hidden instances (night fireflies by day, etc.) were zero-scaled
+    // but the InstancedMesh stayed visible and still issued a draw. Hide the batch when
+    // nothing in it is on — trailhead Low MAIN was 389 vs l20n 387 from 2 instanced
+    // fireflies (4 leaked daytime draws). Visuals unchanged.
     for (const b of batches) {
+      let any = false;
       for (let i = 0; i < b.meshes.length; i++) {
         const m = b.meshes[i];
         let vis = true, p = m.parent;
         while (p) { if (p.visible === false) { vis = false; break; } p = p.parent; }
-        if (vis) { m.updateWorldMatrix(true, false); b.im.setMatrixAt(i, m.matrixWorld); }
+        if (vis) { m.updateWorldMatrix(true, false); b.im.setMatrixAt(i, m.matrixWorld); any = true; }
         else b.im.setMatrixAt(i, _Z);
       }
       b.im.instanceMatrix.needsUpdate = true;
-      b.im.computeBoundingSphere();
+      b.im.visible = any;
+      if (any) b.im.computeBoundingSphere();
     }
   }
   function buildBatches() {
@@ -174,8 +180,7 @@ export function createCritters(scene, { heightAt, tier = () => 'med', prep = nul
       const T = ready.has(kind) ? ready.get(kind) : await template(kind); if (my !== token) return; if (!T) continue; const D = CRITTERS[kind];
       const flockX = rect.x0 + 3 + rnd() * (rect.x1 - rect.x0 - 6), flockZ = rect.z0 + 3 + rnd() * (rect.z1 - rect.z0 - 6);
       let fX = flockX, fZ = flockZ;
-      for (let i = 0; i < n && placed < cap; i++) {
-        if (i && i % 4 === 0) { fX = rect.x0 + 3 + rnd() * (rect.x1 - rect.x0 - 6); fZ = rect.z0 + 3 + rnd() * (rect.z1 - rect.z0 - 6); } // l20p: spread big flocks
+      const tryPlace = () => {
         let x = 0, z = 0, ok = false;
         for (let tries = 0; tries < 30 && !ok; tries++) {
           if (D.swim) { const r = deep[(rnd() * deep.length) | 0]; x = r.x0 + 0.6 + rnd() * Math.max(0.1, r.x1 - r.x0 - 1.2); z = r.z0 + 0.6 + rnd() * Math.max(0.1, r.z1 - r.z0 - 1.2); ok = true; break; }
@@ -186,6 +191,11 @@ export function createCritters(scene, { heightAt, tier = () => 'med', prep = nul
           if (start && Math.hypot(x - start.x, z - start.z) < 5) continue; // out of the player's path at the start
           ok = true;
         }
+        return { x, z, ok };
+      };
+      for (let i = 0; i < n && placed < cap; i++) {
+        if (i && i % 4 === 0) { fX = rect.x0 + 3 + rnd() * (rect.x1 - rect.x0 - 6); fZ = rect.z0 + 3 + rnd() * (rect.z1 - rect.z0 - 6); } // l20p: spread big flocks
+        let { x, z, ok } = tryPlace();
         if (!ok && kind === 'frog' && deep.length && tier() !== 'low' && FROG_SHORE.has(patchId) && !cutFor(patchId, tier()).noFrog) { // l20r F2: opt-in per level (flooded_mill got a frog l20n never placed: +5 draws at spawn)
           // l20q: no spot in 30 tries (trailhead_trials) -> nearest shoreline spot (1 m outside a water rect); Low keeps l20n (no frog)
           let bd = 1e9;
@@ -193,6 +203,23 @@ export function createCritters(scene, { heightAt, tier = () => 'med', prep = nul
             if (sx < rect.x0 + 1 || sx > rect.x1 - 1 || sz < rect.z0 + 1 || sz > rect.z1 - 1 || inW(sx, sz)) continue;
             if (start && Math.hypot(sx - start.x, sz - start.z) < 5) continue;
             const d = Math.hypot(sx - fX, sz - fZ); if (d < bd) { bd = d; x = sx; z = sz; ok = true; } }
+        }
+        // l20v J2 (Beans): Low only — if this kept instance missed after 30 tries, retry from a
+        // fresh flock centre (fixes frost_hollow small-bird). One random retry is not always
+        // enough for creek_bend's frog (must land within 2.5 m of water); further Low retries
+        // re-centre near a water rect when one exists. High path is unchanged (no extra retries).
+        if (!ok && tier() === 'low') {
+          for (let rtry = 0; rtry < 8 && !ok; rtry++) {
+            if (kind === 'frog' && deep.length) {
+              const r = deep[(rnd() * deep.length) | 0], e = (rnd() * 4) | 0, pad = 1.4 + rnd();
+              fX = e < 2 ? r.x0 + pad + rnd() * Math.max(0.4, r.x1 - r.x0 - 2 * pad) : (e === 2 ? r.x0 - pad : r.x1 + pad);
+              fZ = e >= 2 ? r.z0 + pad + rnd() * Math.max(0.4, r.z1 - r.z0 - 2 * pad) : (e === 0 ? r.z0 - pad : r.z1 + pad);
+            } else {
+              fX = rect.x0 + 3 + rnd() * (rect.x1 - rect.x0 - 6);
+              fZ = rect.z0 + 3 + rnd() * (rect.z1 - rect.z0 - 6);
+            }
+            const again = tryPlace(); x = again.x; z = again.z; ok = again.ok;
+          }
         }
         if (!ok) continue;
         const obj = T.root.clone(true); obj.scale.setScalar(T.scale); obj.userData.critter = kind;

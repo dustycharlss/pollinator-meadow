@@ -2141,6 +2141,17 @@ export function createZones(scene, host) {
       m.emissiveIntensity = m.userData._sumEi;
       m.userData._winterOn = false;
     }
+    // l20v B1: restore instanced leafy-backdrop / world-backdrop colours
+    const roots = [];
+    if (group) roots.push(group);
+    if (group && group.parent && group.parent !== group) roots.push(group.parent);
+    const seen = new Set();
+    for (const root of roots) root.traverse(o => {
+      if (seen.has(o) || !o.isInstancedMesh || !o.instanceColor || !o.userData || !o.userData._sumIC) return;
+      seen.add(o);
+      o.instanceColor.array.set(o.userData._sumIC);
+      o.instanceColor.needsUpdate = true;
+    });
     seasonTintApplied = false;
   }
   function rememberSeasonal(m) {
@@ -2194,37 +2205,110 @@ export function createZones(scene, host) {
     }
     return k;
   }
+  function cloneSeasonMat(mm) {
+    let c = seasonMatClones.get(mm);
+    if (!c) {
+      c = mm.clone();
+      // l20v A2 (Beans): clone() drops instance onBeforeCompile / customProgramCacheKey
+      // (Preset-B + pastel shim), but copies userData.presetB so styleScene skips the
+      // clone. Trees/blocks then flip to an unstyled program (~24–26 new shaders).
+      c.onBeforeCompile = mm.onBeforeCompile;
+      c.customProgramCacheKey = mm.customProgramCacheKey;
+      c.userData = Object.assign({}, mm.userData || {});
+      delete c.userData._sumCol; delete c.userData._sumEm; delete c.userData._sumEi; delete c.userData._winterOn;
+      seasonMatClones.set(mm, c);
+    }
+    return c;
+  }
+  function frostInstanceColors(o, kind) {
+    if (!o.isInstancedMesh || !o.instanceColor) return;
+    const attr = o.instanceColor, src0 = attr.array;
+    if (!o.userData) o.userData = {};
+    if (!o.userData._sumIC) o.userData._sumIC = src0.slice();
+    const src = o.userData._sumIC;
+    const hex = (kind === 'imBark' || kind === 'bark') ? FROST.imBark : FROST.imLeaf;
+    const k = (kind === 'imBark' || kind === 'bark') ? FROST.barkK : 0.78;
+    _fc.setHex(hex);
+    for (let i = 0; i < src.length; i += 3) {
+      _fe.setRGB(src[i], src[i + 1], src[i + 2]).lerp(_fc, k);
+      attr.array[i] = _fe.r; attr.array[i + 1] = _fe.g; attr.array[i + 2] = _fe.b;
+    }
+    attr.needsUpdate = true;
+  }
+  // l20v B1: world backdrop (big far hills + far tree crowns around each level) lives on the
+  // scene, outside zones.group, so the group-only winter pass left it summer green. Large
+  // green meshes only — skip props, flowers, water, sprites, the grass tuft IM, and anything
+  // already tagged and handled inside the group.
+  function worldBackdropKind(o) {
+    if (!(o.isMesh || o.isInstancedMesh) || !o.visible) return null;
+    if (o.userData && (o.userData.fullerDecor || o.userData.terrain || o.userData.lodBucket || o.userData.kind === 'animal' || o.userData.rider || o.userData.species)) return null;
+    if (o.isSprite || o.isPoints || o.isLine || o.isLight) return null;
+    let nm = '';
+    for (let p = o; p; p = p.parent) {
+      nm += ' ' + (p.name || '');
+      if (p.userData && (p.userData.rider || p.userData.species || p.userData.animal || p.userData.nest)) return null;
+    }
+    if (/presetB-sky|presetB-pollen|sparkle|\bgrass\b|ground/i.test(nm)) return null;
+    if (/\b(Bat|Opossum|Raccoon|Bear|Robin|Bee|Butterfly|Moth|Humming|Owl|Fox|Bumble|Player|Helper|Baby|Rider)\b/i.test(nm)) return null;
+    const m = Array.isArray(o.material) ? o.material[0] : o.material;
+    if (!m || !m.color) return null;
+    if (m.transparent && (m.opacity < 0.6 || m.depthWrite === false) && !m.map) return null;
+    const { r, g, b } = m.color;
+    const green = g > r * 1.08 && g > b * 1.02;
+    if (!green && !m.map) return null;
+    let maxD = 0, minY = 0, maxXZ = 0;
+    try {
+      if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+      const bb = o.geometry.boundingBox;
+      if (bb) {
+        const sx = Math.abs(o.scale.x || 1), sy = Math.abs(o.scale.y || 1), sz = Math.abs(o.scale.z || 1);
+        const dx = (bb.max.x - bb.min.x) * sx, dy = (bb.max.y - bb.min.y) * sy, dz = (bb.max.z - bb.min.z) * sz;
+        maxD = Math.max(dx, dy, dz); minY = dy; maxXZ = Math.max(dx, dz);
+      }
+    } catch (e) {}
+    // Hill slabs ~2–10 m, crowns ~7 m. Skip tufts, flat discs, and whole-world / creature meshes.
+    if (maxD < 1.6 || maxD > 16 || minY < 0.2) return null;
+    if (maxD >= 5 && minY >= 1.5) return 'imLeaf';
+    if (green && maxXZ >= 1.6 && minY >= 0.4) return m.map ? 'tex' : 'imLeaf';
+    return null;
+  }
   function tintSeasonal(s) {
     restoreSeasonal();
     if (s !== 'winter' || !group) { seasonTintApplied = s !== 'winter'; return; }
     // l20u (Beans): mat() shares by colour, so tinting a tagged tree/block material also
     // frosted untagged props (bell cap, lever rod, pressure plate). Isolate: one cached
     // clone per material that untagged meshes also use, then frost the clone (+0 draws).
+    const scene = group.parent;
     const shared = new Set();
-    group.traverse(o => {
-      if (!(o.isMesh || o.isInstancedMesh) || o.userData.fullerDecor || o.userData.terrain) return;
-      if (seasonKindOf(o)) return;
+    const collectShared = o => {
+      if (!(o.isMesh || o.isInstancedMesh) || (o.userData && (o.userData.fullerDecor || o.userData.terrain))) return;
+      if (seasonKindOf(o) || worldBackdropKind(o)) return;
       const mats = Array.isArray(o.material) ? o.material : [o.material];
       for (const mm of mats) if (mm) shared.add(mm);
-    });
-    group.traverse(o => {
-      if (!(o.isMesh || o.isInstancedMesh) || o.userData.fullerDecor || o.userData.terrain) return;
-      const kind = seasonKindOf(o);
+    };
+    group.traverse(collectShared);
+    if (scene) scene.traverse(o => { let p = o; while (p) { if (p === group) return; p = p.parent; } collectShared(o); });
+    const apply = (o, kind) => {
       if (!kind) return;
       const mats = Array.isArray(o.material) ? o.material : [o.material];
       const out = mats.map(mm => {
         if (!mm || !shared.has(mm)) return mm;
-        let c = seasonMatClones.get(mm);
-        if (!c) {
-          c = mm.clone();
-          c.userData = Object.assign({}, mm.userData || {});
-          delete c.userData._sumCol; delete c.userData._sumEm; delete c.userData._sumEi; delete c.userData._winterOn;
-          seasonMatClones.set(mm, c);
-        }
-        return c;
+        return cloneSeasonMat(mm);
       });
       if (out.some((m, i) => m !== mats[i])) o.material = Array.isArray(o.material) ? out : out[0];
       for (const mm of out) frostMat(mm, kind);
+      if (o.isInstancedMesh) frostInstanceColors(o, kind);
+    };
+    group.traverse(o => {
+      if (!(o.isMesh || o.isInstancedMesh) || (o.userData && (o.userData.fullerDecor || o.userData.terrain))) return;
+      apply(o, seasonKindOf(o));
+    });
+    // l20v B1: same soft frosty sage on the world backdrop (hills + far crowns). +0 draws, no new
+    // shaders (clones copy onBeforeCompile / customProgramCacheKey). Props stay untagged / unshared.
+    if (scene) scene.traverse(o => {
+      let p = o; while (p) { if (p === group) return; p = p.parent; }
+      if (!(o.isMesh || o.isInstancedMesh) || (o.userData && (o.userData.fullerDecor || o.userData.terrain))) return;
+      apply(o, worldBackdropKind(o));
     });
     seasonTintApplied = true;
   }
@@ -4690,6 +4774,7 @@ export function createZones(scene, host) {
     skipKid() { if (!recipe || !recipe.kid || !recipe.act2 || keyDone) return false; complete('Trail skipped'); return true; },
     toggleSneak(v) { if (!a2 || !recipe?.act2) return false; sneak = v == null ? !sneak : !!v; const bp = ctx.getP(); if (bp) bp.sneak = sneak; ctx.onSneak?.(sneak); tst(sneak ? '🐾 Sneaking: slow, quiet paws' : '🏃 Walking normally', 1200); return sneak; }, sneakOn: () => { const bp = ctx.getP(); return !!(a2 && (bp && bp.sneak || sneak)); }, isAct2: () => !!(a2 && recipe && recipe.act2),
     setAct2Night: v => { if (a2) setNightA2(!!v); },
+    warmSeasonTint: () => { try { tintSeasonal('winter'); } catch (e) {} },
     setAct2Season: s => { if (a2) setSeason(s, true); return a2 ? a2.season : null; },
     flagBack, callEscort, getA2: () => a2, aimMirror: (id) => { const m = a2 && a2.mirrors.find(q => q.id === id); if (!m) return null; aimMirror(m); return m.k; }, throwToolAt: (kind, lx, lz) => throwTool(kind, A.x + lx, A.z + lz),
     placeEscort(i, lx, lz) { const b = a2 && a2.escorts[i]; if (!b) return false; b.x = A.x + lx; b.z = A.z + lz; b.y = ctx.heightAt(b.x, b.z); b.hide = false; b.stuckFor = 0; b.lagFor = 0; if (b.G) b.G.position.set(b.x, b.y, b.z); return true; },
