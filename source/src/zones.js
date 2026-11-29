@@ -13,7 +13,7 @@ import { createIconSheet } from './act3-icons.js';
 import { setFullerLevel } from './fuller.js';
 import { fullerGeo, preloadFullerGeo } from './fuller-geo.js';
 import NOOKS from './fuller-nooks.json'; // l20p: Act 2 side nooks (spec §6)
-import { createFullerDecor, cutFor } from './fuller-decor.js';
+import { createFullerDecor, cutFor, dropped } from './fuller-decor.js';
 preloadFullerGeo();
 import { setCaveLevel, installFallbackHooks, isShaderFallback, fallbackMaterial, applyGhostMaterial, refreshFallbackMaterials } from './l20-fallback.js';
 import { lodify, lodFor } from './lod.js';
@@ -2122,6 +2122,7 @@ export function createZones(scene, host) {
   // matching fuller-lite frost hedges (white lip + frosted sage). Shared material colour /
   // emissive only — no new meshes, no per-instance clones, +0 draws. Fuller kit and petals left alone.
   const seasonalMats = [];
+  const seasonMatClones = new Map();
   let seasonTintApplied = false;
   const _fc = new THREE.Color(), _fe = new THREE.Color();
   const FROST = {
@@ -2138,7 +2139,6 @@ export function createZones(scene, host) {
       m.color.copy(m.userData._sumCol);
       if (m.emissive) m.emissive.copy(m.userData._sumEm);
       m.emissiveIntensity = m.userData._sumEi;
-      m.needsUpdate = true;
       m.userData._winterOn = false;
     }
     seasonTintApplied = false;
@@ -2175,7 +2175,6 @@ export function createZones(scene, host) {
       if (m.emissive) m.emissive.copy(em).lerp(_fe.setHex(FROST[key + 'Em']), 0.7);
       m.emissiveIntensity = Math.max(ei, FROST[key + 'Ei']);
     }
-    m.needsUpdate = true;
     m.userData._winterOn = kind;
   }
   function seasonKindOf(o) {
@@ -2198,12 +2197,34 @@ export function createZones(scene, host) {
   function tintSeasonal(s) {
     restoreSeasonal();
     if (s !== 'winter' || !group) { seasonTintApplied = s !== 'winter'; return; }
+    // l20u (Beans): mat() shares by colour, so tinting a tagged tree/block material also
+    // frosted untagged props (bell cap, lever rod, pressure plate). Isolate: one cached
+    // clone per material that untagged meshes also use, then frost the clone (+0 draws).
+    const shared = new Set();
+    group.traverse(o => {
+      if (!(o.isMesh || o.isInstancedMesh) || o.userData.fullerDecor || o.userData.terrain) return;
+      if (seasonKindOf(o)) return;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      for (const mm of mats) if (mm) shared.add(mm);
+    });
     group.traverse(o => {
       if (!(o.isMesh || o.isInstancedMesh) || o.userData.fullerDecor || o.userData.terrain) return;
       const kind = seasonKindOf(o);
       if (!kind) return;
       const mats = Array.isArray(o.material) ? o.material : [o.material];
-      for (const mm of mats) frostMat(mm, kind);
+      const out = mats.map(mm => {
+        if (!mm || !shared.has(mm)) return mm;
+        let c = seasonMatClones.get(mm);
+        if (!c) {
+          c = mm.clone();
+          c.userData = Object.assign({}, mm.userData || {});
+          delete c.userData._sumCol; delete c.userData._sumEm; delete c.userData._sumEi; delete c.userData._winterOn;
+          seasonMatClones.set(mm, c);
+        }
+        return c;
+      });
+      if (out.some((m, i) => m !== mats[i])) o.material = Array.isArray(o.material) ? out : out[0];
+      for (const mm of out) frostMat(mm, kind);
     });
     seasonTintApplied = true;
   }
@@ -3028,7 +3049,7 @@ export function createZones(scene, host) {
   }
   const say = (s, d = 2200) => { if (t - msgT > 1.6) { msgT = t; tst(s, d); } };
   function clear() {
-    try { restoreSeasonal(); } catch (e) {}
+    try { restoreSeasonal(); } catch (e) {} seasonalMats.length = 0; seasonMatClones.clear();
     setCaveLevel(false); setFullerLevel(null); try { fdecor && fdecor.clear(); } catch (e) {}
     WATER_RECTS.length = 0; setZoneHeight(null);
     sampleH = null; waterMeshes = []; caveChunks = [];
@@ -3424,7 +3445,13 @@ export function createZones(scene, host) {
     for (let i = n0; i < solids.length; i++) solids[i]._nook = true;
     const px = (outer + far) / 2, pz = n.z;
     if (n.reward === 'bloom') B.pickup('petal', px, pz, 0.9, { value: 5 });
-    else nookSpots.push({ kind: n.reward === 'snail' ? 'snail' : 'ladybug', x: A.x + px, z: A.z + pz });
+    else {
+      // l20u (Beans): skip static nook sightings when CUTS drops that vignette (backyard High
+      // drop list). ?cuts=0 -> cutFor is {}, so the sightings still register. Living critter-mix spawns stay.
+      const vk = n.reward === 'snail' ? 'fuller/vignettes/vignette-snail-stump' : 'fuller/vignettes/vignette-ladybird-picnic';
+      const cut = cutFor(id, (ctx.look && ctx.look.tier) || 'high');
+      if (!cut.nooks && !dropped(cut, vk)) nookSpots.push({ kind: n.reward === 'snail' ? 'snail' : 'ladybug', x: A.x + px, z: A.z + pz });
+    }
     nookSpecs.push({ ...n, px, pz, hx: n.wallX + e * 0.5, e });
   }
   /** l20p: which nooks have their lane approach or pocket blocked by another solid (probe / data check). */
