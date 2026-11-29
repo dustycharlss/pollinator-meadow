@@ -955,7 +955,7 @@ function declutterOn(r) {
   const C = scene.children;
   for (let i = DCL.W[0]; i < DCL.W[1] && i < C.length; i++) {
     const o = C[i];
-    if (ADVENTURE) { if (o !== world.ground || isCaveLevel()) dclLayer(o); continue; } // campaign hides the meadow; the cave also hides the meadow ground
+    if (ADVENTURE) { if (o !== world.ground || isCaveLevel() || (look && look.tier === 'low')) dclLayer(o); continue; } // campaign hides the meadow; the cave also hides the meadow ground. l20w: Low also hides the 12.8k meadow plane (vertices under the level are already dipped but the whole mesh was still submitted). High keeps the dipped skirt. No +draws.
     if (o.isInstancedMesh && o.userData.lodBucket) continue; // polish3: LOD buckets declutter below
     if (o.isInstancedMesh) {
       const a = o.instanceMatrix.array, idx = [], save = [];

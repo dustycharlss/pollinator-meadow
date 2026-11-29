@@ -59,29 +59,29 @@ const KLF = { far: 11, top: true, backdrop: true, rim: true }, BAND1 = { ...KLF,
 const LOW_FAR = { ...KLF, allFar: true };
 export const CUTS = {
   // l20s (High follow-cam assist target <= 110k tris; trisCap = Beans's lite decor + clutter thinned evenly, draws unchanged)
-  cliff_orchard: { low: { kitLod: LOW_FAR, trisCap: 29000 }, all: { kitLod: { ...KLF, band: 14 }, trisCap: 29000 } }, // l20u Low: allFar silhouettes
-  creek_bend: { low: { kitLod: LOW_FAR, trisCap: 31000, foliage: 0.85 }, all: { kitLod: KLF, trisCap: 31000 } }, // l20u Low foliage 0.85 (hairline 70.5k after allFar+ground64)
-  picnic_lawn: { low: { kitLod: LOW_FAR, trisCap: 30000, foliage: 0.70 }, all: { kitLod: KLF, trisCap: 30000 } }, // l20u Low foliage 0.70 (71.8k after allFar+ground64)
-  moon_meadow: { low: { kitLod: LOW_FAR }, all: { kitLod: KLF } },
-  sunny_hollow: { low: { kitLod: LOW_FAR, trisCap: 27000, foliage: 0.50 }, all: { kitLod: KLF, trisCap: 27000 } }, // l20u Low foliage 0.50 (76.2k after allFar+ground64)
-  windy_rise: { low: { kitLod: LOW_FAR, trisCap: 34000 }, all: { kitLod: KLF, trisCap: 34000 } },
-  bramble_patch: { low: { kitLod: LOW_FAR, trisCap: 21000, foliage: 0.30 }, all: { kitLod: BAND2, trisCap: 21000 } }, // l20v L1: foliage 0.46→0.30 (Beans Low assist portrait 72.5–72.9k). High unchanged.
-  sunbeam_grove: { low: { kitLod: LOW_FAR, trisCap: 21000, foliage: 0.48 }, all: { kitLod: BAND2, trisCap: 21000 } }, // l20v L1: foliage 0.52→0.48 (Beans Low assist 70.9–71.0k). High unchanged.
-  weathervane_hill: { low: { kitLod: LOW_FAR, trisCap: 24000, foliage: 0.65 }, all: { kitLod: BAND2, trisCap: 24000 } }, // l20v L1: foliage 0.80→0.65 (Beans Low assist 71.4k). High unchanged BAND2
-  owl_wood: { low: { kitLod: LOW_FAR, foliage: 0.95 }, all: { kitLod: BAND2 } }, // l20v L1: add Low foliage 0.95 (Beans assist 70.1k). High unchanged.
+  cliff_orchard: { low: { kitLod: LOW_FAR, trisCap: 16000, groundSeg: 48 }, all: { kitLod: { ...KLF, band: 14 }, trisCap: 29000 } }, // l20w W2: fruit-tree isn't in FOLIAGE_RE; trisCap 29000→16000 + groundSeg 48 (after still 68.0k). High unchanged.
+  creek_bend: { low: { kitLod: LOW_FAR, trisCap: 31000, foliage: 0.48 }, all: { kitLod: KLF, trisCap: 31000 } }, // l20w W2: Low foliage 0.85→0.48 (after worst 66.7k). High unchanged.
+  picnic_lawn: { low: { kitLod: LOW_FAR, trisCap: 20000, foliage: 0.24, groundSeg: 48 }, all: { kitLod: KLF, trisCap: 30000 } }, // l20w W2: foliage 0.70→0.24, trisCap 30000→20000, groundSeg 48 (after2 66,332; -3.6k ground). High unchanged.
+  moon_meadow: { low: { kitLod: LOW_FAR, foliage: 0.70 }, all: { kitLod: KLF } }, // l20w W2: Low foliage 0.70 on night-tree (SPAWN_R; after worst 66.9k, baseline undercounted). High unchanged.
+  sunny_hollow: { low: { kitLod: LOW_FAR, trisCap: 27000, foliage: 0.40 }, all: { kitLod: KLF, trisCap: 27000 } }, // l20w W2: Low foliage 0.50→0.40 (spawn portrait worst 68.6k @412). High unchanged. S2 SPAWN_R=12 keeps the near canopy.
+  windy_rise: { low: { kitLod: LOW_FAR, trisCap: 28000, foliage: 0.70 }, all: { kitLod: KLF, trisCap: 34000 } }, // l20w W2: Low trisCap 34000→28000 + foliage 0.70 (spawn portrait worst 68.3k @390). High unchanged.
+  bramble_patch: { low: { kitLod: LOW_FAR, trisCap: 19000, foliage: 0.30, spawnR: 22, groundSeg: 40 }, all: { kitLod: BAND2, trisCap: 21000 } }, // l20w W2 (Squid): do NOT drop foliage below l20v 0.30 (mid-left canopy already thinner than l20u). Keep 0.30, spawnR 22 restores mid-left box-trees (~18–25 m) that the 12 m SPAWN_R missed, trisCap 21000→19000 skips near canopy, groundSeg 40 for the rest of the 72.1k. High unchanged.
+  sunbeam_grove: { low: { kitLod: LOW_FAR, trisCap: 12000, foliage: 0.12, groundSeg: 48 }, all: { kitLod: BAND2, trisCap: 21000 } }, // l20w W2: foliage 0.48→0.12, trisCap 21000→12000, groundSeg 48 (after2 67,282; -3.6k ground; SPAWN_R keeps near canopy). High unchanged.
+  weathervane_hill: { low: { kitLod: LOW_FAR, trisCap: 18000, foliage: 0.28 }, all: { kitLod: BAND2, trisCap: 24000 } }, // l20w W2: Low foliage 0.65→0.28 (after worst 66.4k). High unchanged.
+  owl_wood: { low: { kitLod: LOW_FAR, foliage: 0.32 }, all: { kitLod: BAND2 } }, // l20w W2: Low foliage 0.95→0.32 (after worst 68.0k). High unchanged.
   training_garden: { low: { none: true }, all: { trisCap: 38000 } }, // l20s: High assist 116.1k (no wall kit) -> cap // l20n Low 154; l20p 162-163 with the lighter cut (2 clutter sets + vignettes) -> none
   log_jam: { low: { ...LITE, noNooks: true, kitLod: KLF }, all: { kitLod: { ...KLF, band: 14 } } }, // l20u: already under 70k — kitLod unchanged; Low still gets groundSeg default 64 // l20n Low 160 (at budget). l20s: kit LOD (High assist 118.4k -> ~102k); Low kit RESTORED (was none): kit only (LITE) + static far, census Low 154
   festival_glade: { low: { none: true }, all: { kitLod: KLF, trisCap: 31000 } }, // l20s: High assist 127k -> cap // l20n Low 193 (over budget already); l20p 201-210 with decor; ?fuller=0 = 193
-  backyard_split: { low: { ...LITE, noNooks: true }, all: { ...LITE, keep: ['fruit-tree', 'bush-flowering'], drop: ['vignette-snail-stump', 'vignette-ladybird-picnic'] } }, // l20s: no kit LOD (no rims / far walls: KLF changed nothing; lane band would add draws on a level at its l20n max) // l20q: non-Low restores fruit-tree + bush-flowering (Beans re-check) // l20t: after ground noCast, Fern census2b High still 296/296/296 vs l20n cap 294; drop the two unique nook-vignette IMs (-2 draws). Arches, nook pockets, and the fruit-tree / bush-flowering keep stay. l20u: nookSpots (static snail/ladybug sightings) are also skipped when this drop is on (living critter-mix spawns and journal foundIn stay); ?cuts=0 still registers the sightings. Low is noNooks (unchanged). Reversible: delete `drop` or ?cuts=0
+  backyard_split: { low: { ...LITE, noNooks: true, kitLod: { ...KLF, far: 4 }, groundSeg: 48 }, all: { ...LITE, keep: ['fruit-tree', 'bush-flowering'], drop: ['vignette-snail-stump', 'vignette-ladybird-picnic'] } }, // l20w W2: Low trisCap 20000 was a no-op (LITE left only wall kits, thinned:null). kitLod far:4 (KLF far:11 changed nothing in a tight yard; no +draws) + groundSeg 48. High drop/keep unchanged. Reversible: delete `drop` or ?cuts=0
   // l20n Low 203; l20p 218 (c8) with decor + nooks, 208 with LITE (c10), 230 with none (c11): Low builds no nooks (hedges stay closed, bounds unchanged); other tiers LITE (High 297 vs l20n 281 on c12)
   mill_pond: { low: { ...LITE, kitLod: BAND1 }, high: { clutterSets: 99, vignettes: true, kitLod: BAND1 } }, // l20u: already under 70k — kitLod unchanged; Low still gets groundSeg default 64 // l20n 317/241; l20p c8 318/244. l20s: band on hedge-2m-h2.2 (+1 draw; kit 28.7k -> ~14k)
-  frost_hollow: { low: { ...LITE, noNooks: true, keep: ['snowy-tree', 'snow-tuft'] }, all: { ...LITE, noNooks: true, keep: ['snowy-tree', 'snow-tuft'] } }, // l20u Low: no allFar (frost lite hedges have no -far mesh; groundSeg default 64 covers the 1.6k over) // l20q: restores snowy-tree + snow-tuft (Beans re-check)
+  frost_hollow: { low: { ...LITE, noNooks: true, keep: ['snowy-tree', 'snow-tuft'], foliage: 0.55 }, all: { ...LITE, noNooks: true, keep: ['snowy-tree', 'snow-tuft'] } }, // l20w W2: Low foliage 0.55 on snowy-tree (SPAWN_R; spawn portrait 67.0k). High keep unchanged.
   // l20n 283/232; l20p c8 290/240; LITE 282-287 (c10, final): + noNooks
   grand_garden: { all: { noCritters: ['frog'] } }, // l20q: L23 landscape spawn 559 calls vs l20n 556 (pre-existing over 240); the fuller frog is 5 rig draws -> skip it (Low already uses the l20n mix)
   trailhead_trials: { low: { none: true }, all: { noFrog: true, trisCap: 30000 } }, // l20q H2 (Squid l20p re-check): High assist portrait 205.5k tris vs l20n 72.5k (budget 110k); fuller decor+clutter 131.6k -> trisCap 30k (thinned evenly, draws unchanged)
   // l20n Low 390; l20p c8 403. l20q: the shoreline frog fallback costs +4 draws (High mechanic-landscape 497 vs l20n 494) -> noFrog
   // l20s B4 re-test without noFrog (l20s-dev3, 2 x 16-view census): High 497 / 497 vs l20n 494 -> frog stays off; critter-mix.json drops trailhead's frog so the journal no longer promises one (noFrog kept as a guard)
-  hornet_hedge: { low: { kitLod: LOW_FAR, trisCut: 3000, foliage: 0.85 }, all: { kitLod: BAND1, trisCut: 3000 } }, // l20v L1: add Low foliage 0.85 (Beans assist 70.7–73.6k). High BAND1 + trisCut 3000 unchanged // l20s: trisCut 6200 -> 3000 (half restored); band on hedge-2m-h2.2 (High assist 115.2k -> 111.4k with no cut). Was:
+  hornet_hedge: { low: { kitLod: LOW_FAR, trisCut: 3000, foliage: 0.42 }, all: { kitLod: BAND1, trisCut: 3000 } }, // l20w W2: Low foliage 0.85→0.42 (spawn portrait 69.3k). High BAND1 + trisCut 3000 unchanged. Was:
   // hornet_hedge: { all: { trisCut: 6200 } }, // l20r S1 (Squid l20q re-check): the l20q nook slide (z23 -> 20) lets the 3rd nook build (+4 hedge-2m-h3.4 alcove pieces, +1 arch, +1 snail vignette = +4,572 tris) and the l20r bee rig adds ~+1.3k (incl. shadow pass); decor+clutter thinned evenly by 6.2k tris (draws unchanged) so spawn tris <= l20p on High and Low. Reversible with ?cuts=0
 };
 
@@ -183,8 +183,8 @@ export function createFullerDecor({ group, L2W, rims = () => [], runs = () => []
     // l20v S2 (Squid l20u): uniform stride dropped the big near box-tree canopy at sunny_hollow spawn (and can bare
     // other Low foliage cuts). Always keep foliage within SPAWN_R of home/spawn; apply the fraction to the rest,
     // targeting the same count as a uniform stride when the near set is smaller than that count.
-    const FOLIAGE_RE = /^fuller\/decor\/(box-tree-[sml]|flower-clump|mushroom-cluster)$/;
-    const SPAWN_R = 12;
+    const FOLIAGE_RE = /^fuller\/decor\/(box-tree-[sml]|flower-clump|mushroom-cluster|snowy-tree|night-tree)$/; // l20w: snowy-tree / night-tree are frost/moon foliage (SPAWN_R still applies)
+    const SPAWN_R = cut.spawnR != null ? +cut.spawnR : 12; // l20w: bramble mid-left canopy sits at ~18–25 m
     const homeXZ = Array.isArray(L.home) ? L.home : (L.home && (L.home.x != null) ? [L.home.x, L.home.z] : [0, 0]);
     if (cut.foliage != null && cut.foliage < 1) {
       const f = +cut.foliage;
@@ -205,10 +205,18 @@ export function createFullerDecor({ group, L2W, rims = () => [], runs = () => []
     let thinned = null;
     if (cut.trisCap || cut.trisCut) { const tpi = keys.map((k, ki) => P[ki].reduce((a, pt) => a + (pt.geo.index ? pt.geo.index.count : pt.geo.attributes.position.count) / 3, 0));
       const thin = k => /^fuller\/(clutter|decor)\//.test(k) && byKey.has(k);
+      const near = p => Math.hypot((p[0] || 0) - (homeXZ[0] || 0), (p[1] || 0) - (homeXZ[1] || 0)) <= SPAWN_R;
+      const canopy = k => FOLIAGE_RE.test(k) || /bush-flowering/.test(k);
       let tT = 0; keys.forEach((k, ki) => { if (thin(k)) tT += tpi[ki] * byKey.get(k).length; });
       const cap = cut.trisCap || Math.max(0, tT - cut.trisCut); // l20r: trisCut = take n tris off whatever this tier builds (Low/High differ)
       if (tT > cap) { const f = cap / tT; thinned = { before: Math.round(tT), f: +f.toFixed(3) };
-        keys.forEach(k => { if (!thin(k)) return; const pl = byKey.get(k), out = pl.filter((_, i) => Math.floor((i + 1) * f) > Math.floor(i * f)); byKey.set(k, out.length ? out : pl.slice(0, 1)); });
+        // l20w: never stride away spawn/canopy foliage or flowering bushes (Squid: bramble mid-left). Cut far/non-canopy first.
+        keys.forEach(k => { if (!thin(k)) return; const pl = byKey.get(k);
+          if (canopy(k)) { const keptNear = pl.filter(near), far = pl.filter(p => !near(p));
+            const farOut = far.filter((_, i) => Math.floor((i + 1) * f) > Math.floor(i * f));
+            const out = keptNear.concat(farOut); byKey.set(k, out.length ? out : pl.slice(0, 1)); }
+          else { const out = pl.filter((_, i) => Math.floor((i + 1) * f) > Math.floor(i * f)); byKey.set(k, out.length ? out : pl.slice(0, 1)); }
+        });
         let t2 = 0; keys.forEach((k, ki) => { if (thin(k)) t2 += tpi[ki] * byKey.get(k).length; }); thinned.after = Math.round(t2); } }
     root = new THREE.Group(); root.name = 'fullerDecor:' + levelId;
     const M = new THREE.Matrix4(), Q4 = new THREE.Quaternion(), S = new THREE.Vector3(), V = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);

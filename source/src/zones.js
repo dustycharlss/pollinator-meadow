@@ -714,7 +714,7 @@ export function createZones(scene, host) {
 
   function buildTerrainMesh(fn, bounds) {
     const { x0, x1, z0, z1 } = bounds;
-    const Wd = x1 - x0 + 8, D = z1 - z0 + 8, SEG = groundSegFor(recipe && recipe.id, (ctx.look && ctx.look.tier) || 'high'); // l20u: Low 64 (18.4k->8.2k tris); High 96; ?cuts=0 restores 96
+    const Wd = x1 - x0 + 8, D = z1 - z0 + 8, SEG = groundSegFor((recipe && recipe.id) || id, (ctx.look && ctx.look.tier) || 'high'); // l20u: Low 64 (18.4k->8.2k tris); High 96; ?cuts=0 restores 96. l20w: MAPS recipes usually have no .id (only the key / `id` from load()), so groundSeg overrides were silently ignored and Low always got 64.
     const geo = new THREE.PlaneGeometry(Wd, D, SEG, SEG); geo.rotateX(-Math.PI / 2);
     const pos = geo.attributes.position, col = new Float32Array(pos.count * 3);
     const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, lem = !!recipe.lemonade;
@@ -2255,21 +2255,28 @@ export function createZones(scene, host) {
     if (m.transparent && (m.opacity < 0.6 || m.depthWrite === false) && !m.map) return null;
     const { r, g, b } = m.color;
     const green = g > r * 1.08 && g > b * 1.02;
-    if (!green && !m.map) return null;
-    let maxD = 0, minY = 0, maxXZ = 0;
+    const named = /hill|crown|backdrop|skyline|far[-_ ]?tree|far[-_ ]?hill/i.test(nm);
+    // l20w W4 (Beans): white textured slabs were slipping through !green && m.map.
+    // Only far hills / far tree crowns: require green (or a backdrop-ish name).
+    if (!green && !named) return null;
+    let maxD = 0, minY = 0, maxXZ = 0, minD = 0, dx = 0, dy = 0, dz = 0;
     try {
       if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
       const bb = o.geometry.boundingBox;
       if (bb) {
         const sx = Math.abs(o.scale.x || 1), sy = Math.abs(o.scale.y || 1), sz = Math.abs(o.scale.z || 1);
-        const dx = (bb.max.x - bb.min.x) * sx, dy = (bb.max.y - bb.min.y) * sy, dz = (bb.max.z - bb.min.z) * sz;
-        maxD = Math.max(dx, dy, dz); minY = dy; maxXZ = Math.max(dx, dz);
+        dx = (bb.max.x - bb.min.x) * sx; dy = (bb.max.y - bb.min.y) * sy; dz = (bb.max.z - bb.min.z) * sz;
+        maxD = Math.max(dx, dy, dz); minD = Math.min(dx, dy, dz); minY = dy; maxXZ = Math.max(dx, dz);
       }
     } catch (e) {}
     // Hill slabs ~2–10 m, crowns ~7 m. Skip tufts, flat discs, and whole-world / creature meshes.
     if (maxD < 1.6 || maxD > 16 || minY < 0.2) return null;
+    if (minD < 0.45 && !named) return null; // thin green plates 0.1×1.8×1.6 and other flat sheets
+    const xzMin = Math.min(dx, dz);
+    if (!named && minY < 1.2 && xzMin > 0 && maxXZ / xzMin >= 3.2) return null; // long dark/green bars (#4b623e / #3a4c30), not hills or crowns
     if (maxD >= 5 && minY >= 1.5) return 'imLeaf';
-    if (green && maxXZ >= 1.6 && minY >= 0.4) return m.map ? 'tex' : 'imLeaf';
+    if (green && maxXZ >= 1.6 && minY >= 0.4 && minD >= 0.45) return m.map ? 'tex' : 'imLeaf';
+    if (named && maxD >= 1.6) return 'imLeaf';
     return null;
   }
   function tintSeasonal(s) {
@@ -4715,7 +4722,10 @@ export function createZones(scene, host) {
       }
       for (const o of setVc) { group.add(o); temp.push(o); }
     } catch (e) {}
-    const undo = () => { try { tintSeasonal((a2 && a2.season) || 'summer'); } catch (e) {} for (const o of hidden) { if (o.userData.show) o.userData.show(false); else o.visible = false; } for (const o of temp) { if (o && o._iconUnwarm) o._iconUnwarm(); else o.parent?.remove(o); } };
+    const undo = () => { try { tintSeasonal((a2 && a2.season) || 'summer'); } catch (e) {}
+      // l20w W3: restore summer/winter seasonal mesh visibility after the warm draw
+      try { const S = AA(), cur = (a2 && a2.season) || 'summer'; if (S && S.seasonal) for (const it of S.seasonal) { const on = cur === it.when && !it.pr.done; if (it.pr && it.pr.m) it.pr.m.visible = !!on; if (it.pr && it.pr.s) it.pr.s.off = !on; } } catch (e) {}
+      for (const o of hidden) { if (o.userData.show) o.userData.show(false); else o.visible = false; } for (const o of temp) { if (o && o._iconUnwarm) o._iconUnwarm(); else o.parent?.remove(o); } };
     if (!recipe.kid) return undo;
     if (!kid) kidInit();
     for (const G of kid.trails) { if (!G.visible) { G.visible = true; hidden.push(G); } }
@@ -4774,7 +4784,15 @@ export function createZones(scene, host) {
     skipKid() { if (!recipe || !recipe.kid || !recipe.act2 || keyDone) return false; complete('Trail skipped'); return true; },
     toggleSneak(v) { if (!a2 || !recipe?.act2) return false; sneak = v == null ? !sneak : !!v; const bp = ctx.getP(); if (bp) bp.sneak = sneak; ctx.onSneak?.(sneak); tst(sneak ? '🐾 Sneaking: slow, quiet paws' : '🏃 Walking normally', 1200); return sneak; }, sneakOn: () => { const bp = ctx.getP(); return !!(a2 && (bp && bp.sneak || sneak)); }, isAct2: () => !!(a2 && recipe && recipe.act2),
     setAct2Night: v => { if (a2) setNightA2(!!v); },
-    warmSeasonTint: () => { try { tintSeasonal('winter'); } catch (e) {} },
+    // l20w W3 (Beans): compile both season variants during the load hitch.
+    // Just revealing summer meshes under a winter tint still left thaw_valley's first
+    // summer flip at +1 program. Render winter here, then leave summer applied so
+    // main.js's following look.render() compiles summer; undo restores the start season.
+    warmSeasonTint: () => {
+      const show = () => { try { const S = AA(); if (S && S.seasonal) for (const it of S.seasonal) { if (it.pr && it.pr.m) it.pr.m.visible = true; } } catch (e) {} };
+      try { tintSeasonal('winter'); show(); ctx.look && ctx.look.render && ctx.look.render(); } catch (e) {}
+      try { tintSeasonal('summer'); show(); } catch (e) {}
+    },
     setAct2Season: s => { if (a2) setSeason(s, true); return a2 ? a2.season : null; },
     flagBack, callEscort, getA2: () => a2, aimMirror: (id) => { const m = a2 && a2.mirrors.find(q => q.id === id); if (!m) return null; aimMirror(m); return m.k; }, throwToolAt: (kind, lx, lz) => throwTool(kind, A.x + lx, A.z + lz),
     placeEscort(i, lx, lz) { const b = a2 && a2.escorts[i]; if (!b) return false; b.x = A.x + lx; b.z = A.z + lz; b.y = ctx.heightAt(b.x, b.z); b.hide = false; b.stuckFor = 0; b.lagFor = 0; if (b.G) b.G.position.set(b.x, b.y, b.z); return true; },
