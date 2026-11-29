@@ -457,9 +457,15 @@ function buildFx() {
   const N = 120, g = new THREE.BufferGeometry(); const pos = new Float32Array(N * 3).fill(-9999), vel = new Float32Array(N * 3), life = new Float32Array(N);
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5);
   const tex = null; // polish2: shared KTX2 star (WebP fallback) set via mapWhenReady
-  const m = new THREE.PointsMaterial({ map: tex, size: 1.6, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, color: 0xffd23f }); mapWhenReady(m, 'star'); const pts = new THREE.Points(g, m); pts.frustumCulled = false; scene.add(pts);
+  const psize = new Float32Array(N).fill(1);
+  g.setAttribute('psize', new THREE.BufferAttribute(psize, 1));
+  const m = new THREE.PointsMaterial({ map: tex, size: 1.6, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false, color: 0xffd23f }); mapWhenReady(m, 'star');
+  m.onBeforeCompile = sh => { sh.vertexShader = sh.vertexShader.replace('uniform float size;', 'uniform float size; attribute float psize;').replace('gl_PointSize = size;', 'gl_PointSize = size * psize;'); };
+  const pts = new THREE.Points(g, m); pts.frustumCulled = false; scene.add(pts);
   let head = 0;
-  return { m, burst(x, y, z, n = 14, spd = 5) { if (reduceOn()) n = Math.min(n, 2); for (let i = 0; i < n; i++) { const k = head++ % N; pos[k * 3] = x; pos[k * 3 + 1] = y; pos[k * 3 + 2] = z; const a = Math.random() * 6.28, b = Math.random() * 2 - 0.5; vel[k * 3] = Math.cos(a) * spd * (0.4 + Math.random()); vel[k * 3 + 1] = b * spd; vel[k * 3 + 2] = Math.sin(a) * spd * (0.4 + Math.random()); life[k] = 0.8 + Math.random() * 0.5; } },
+  return { m, burst(x, y, z, n = 14, spd = 5, o = {}) { if (reduceOn()) n = Math.min(n, 2); const sc = o.size || 1, lf = o.life || 1;
+      for (let i = 0; i < n; i++) { const k = head++ % N; pos[k * 3] = x; pos[k * 3 + 1] = y; pos[k * 3 + 2] = z; const a = Math.random() * 6.28, b = Math.random() * 2 - 0.5; vel[k * 3] = Math.cos(a) * spd * (0.4 + Math.random()); vel[k * 3 + 1] = b * spd; vel[k * 3 + 2] = Math.sin(a) * spd * (0.4 + Math.random()); life[k] = (0.8 + Math.random() * 0.5) * lf; psize[k] = sc; }
+      g.attributes.psize.needsUpdate = true; },
     update(dt) { let any = false; for (let k = 0; k < N; k++) { if (life[k] > 0) { life[k] -= dt; any = true; pos[k * 3] += vel[k * 3] * dt; pos[k * 3 + 1] += vel[k * 3 + 1] * dt; pos[k * 3 + 2] += vel[k * 3 + 2] * dt; vel[k * 3 + 1] -= 2 * dt; if (life[k] <= 0) pos[k * 3 + 1] = -9999; } } if (any) g.attributes.position.needsUpdate = true; } };
 }
 function fxColor(c) { fx && fx.m.color.set(c); }
@@ -715,7 +721,7 @@ function crewAnim(id, name) {
   if (name === 'Special') name = SPECIAL_CLIP[id] || 'Interact';
   const busy = U.osCur && U.osCur.name; if (busy === 'Celebrate' && name !== 'Celebrate') return false; if (name === 'Pickup' && busy) return false;
   if (!playOneShot(R, name) && !(name !== 'Interact' && playOneShot(R, name = 'Interact'))) return false;
-  if (name === 'BigScoot') U.osCur.onT = { t: 0.458, fn: () => { const p = P[id]; if (!reduceOn()) cam.shakeT = 0.3; if (p) fx.burst(p.x, p.y + 0.15, p.z, 14, 3); } }; // impact f11: small shake + dust puff
+  if (name === 'BigScoot') U.osCur.onT = { t: 0.458, fn: () => { const p = P[id]; if (!reduceOn()) cam.shakeT = 0.3; if (p) fx.burst(p.x, p.y + 0.28, p.z, 18, 3.5, { size: 1.85, life: 1.25 }); } }; // l20t G: slightly bigger/longer dust so it reads on a phone (same Points draw)
   return true;
 }
 function wingAmp(R, p, dt, k) {

@@ -167,7 +167,7 @@ export function createFullerDecor({ group, L2W, rims = () => [], runs = () => []
     const lm = !OFF('lm') && !cut.landmark && L.landmark && L.landmark.key ? L.landmark : null;
     const keys = [...byKey.keys()]; if (lm) keys.push(lm.key);
     // l20s camera band (KL.band m): these kit keys get a near + a far InstancedMesh (+1 draw each) and each placement is re-sorted into
-    // one of them by its distance to the camera (throttled, on render), so only the pieces around the camera pay near-kit tris
+    // one of them by its distance to the camera (throttled, on render; l20t: 1.5 m hysteresis + staggered flips), so only the pieces around the camera pay near-kit tris
     const bandKeys = KL.band ? keys.filter(k => FARS.has(k) && !frostK(k) && byKey.has(k) && (!KL.bandKeys || KL.bandKeys.some(x => k.endsWith(x)))) : [];
     const [P, PF] = await Promise.all([Promise.all(keys.map(k => partsOf(k, levelId))), Promise.all(bandKeys.map(k => partsOf(k + '-far', levelId)))]); if (my !== token) return null;
     // l20q H2: CUTS trisCap = thin decor + clutter placements evenly (stride sampling, >= 1 per key, so draws are unchanged) until the
@@ -192,11 +192,22 @@ export function createFullerDecor({ group, L2W, rims = () => [], runs = () => []
         const n = pl.length, W = pl.map(([x, z, s, yaw, yo, sy, sl]) => { const w = L2W(x, z, yo || 0); V.set(w.x, w.y, w.z); Q4.setFromAxisAngle(Y, yaw); S.set(s * (sl || 1), s * (sy || 1), s); return { x: w.x, z: w.z, m: M.compose(V, Q4, S).clone() }; });
         const nearI = P[ki].map(part => ({ im: mk(part, n, key), m4: part.m4 })), farI = PF[bi].map(part => ({ im: mk(part, n, key + '-far'), m4: part.m4 }));
         const hidden = new Uint8Array(n), base = W.map(w => w.m.clone().multiply(P[ki][0].m4)), T4 = new THREE.Matrix4();
-        let lx = 1e9, lz = 1e9, dirty = true, lastF = -1;
-        const upd = (cam, f) => { if (f === lastF) return; lastF = f; const cx = cam.position.x, cz = cam.position.z; if (!dirty && Math.hypot(cx - lx, cz - lz) < 0.75) return; lx = cx; lz = cz; dirty = false;
-          let a = 0, b = 0; const B2 = KL.band * KL.band;
-          for (let i = 0; i < n; i++) { if (hidden[i]) continue; const dx = W[i].x - cx, dz = W[i].z - cz, near = dx * dx + dz * dz < B2;
+        // l20t F: 1.5 m hysteresis (near→far at band+1.5, far→near at band) + at most 3 flips/tick so a 12 m hard swap doesn't pop all at once
+        const nearOf = new Uint8Array(n); nearOf.fill(255); // 255 = unset, 1 = near, 0 = far
+        let lx = 1e9, lz = 1e9, dirty = true, lastF = -1, pending = false;
+        const upd = (cam, f) => { if (f === lastF) return; lastF = f; const cx = cam.position.x, cz = cam.position.z; if (!dirty && !pending && Math.hypot(cx - lx, cz - lz) < 0.75) return; lx = cx; lz = cz; dirty = false;
+          const IN = KL.band, OUT = KL.band + 1.5, IN2 = IN * IN, OUT2 = OUT * OUT;
+          let a = 0, b = 0, flipped = 0;
+          for (let i = 0; i < n; i++) { if (hidden[i]) continue; const dx = W[i].x - cx, dz = W[i].z - cz, d2 = dx * dx + dz * dz;
+            let near;
+            if (nearOf[i] === 255) { near = d2 < IN2; nearOf[i] = near ? 1 : 0; }
+            else {
+              const curN = nearOf[i] === 1;
+              near = curN ? d2 < OUT2 : d2 < IN2;
+              if (near !== curN) { if (flipped >= 3) near = curN; else { nearOf[i] = near ? 1 : 0; flipped++; } }
+            }
             for (const q of near ? nearI : farI) q.im.setMatrixAt(near ? a : b, T4.multiplyMatrices(W[i].m, q.m4)); if (near) a++; else b++; }
+          pending = flipped >= 3;
           for (const q of nearI) { q.im.count = a; q.im.instanceMatrix.needsUpdate = true; } for (const q of farI) { q.im.count = b; q.im.instanceMatrix.needsUpdate = true; } };
         for (const q of [...nearI, ...farI]) { q.im.frustumCulled = false; q.im.count = 0; q.im.onBeforeRender = (r, sc, cam) => { if (cam && cam.isPerspectiveCamera) upd(cam, r.info.render.frame); }; root.add(q.im); draws++; if (!imsByKey.has(key)) imsByKey.set(key, []); imsByKey.get(key).push(q.im); }
         inst += n; bandUp.push(upd);
