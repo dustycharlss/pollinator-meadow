@@ -1394,7 +1394,7 @@ export function createZones(scene, host) {
   const sprite = (e, s) => emojiSprite(e, s);
   const bx = (w, h, d, c, x, y, z, e = 0) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(c, e)); m.position.set(x, y, z); return m; };
   const L2W = (x, z, base = 0) => ({ x: A.x + x, y: gy(x, z) + base, z: A.z + z });
-  const fdecor = createFullerDecor({ group, L2W: (x, z, h) => L2W(x, z, h), rims: () => rimSpecs, runs: () => hedgeRuns, walls: () => wallSpecs, nooks: () => nookSpecs, tier: () => (ctx.look && ctx.look.tier) || 'high', anchor: () => A }); // l20p
+  const fdecor = createFullerDecor({ group, L2W: (x, z, h) => L2W(x, z, h), rims: () => rimSpecs, runs: () => hedgeRuns, walls: () => wallSpecs, nooks: () => nookSpecs, tier: () => (ctx.look && ctx.look.tier) || 'high', anchor: () => A, style: styleNew }); // l20p; l20t: pastel-style fuller IMs as soon as they are built
   const posOfId = id => id === ctx.cur() ? ctx.getP() : ctx.parked(id);
   const idOfCls = c => ctx.crewIds().find(i => CLASS_OF[i] === c);
   function moveTween(q, to, dur, arc, done) { AA().movers.push({ q, a: { x: q.x, y: q.y, z: q.z }, b: to, t: 0, d: dur, arc, done }); }

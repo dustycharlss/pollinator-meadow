@@ -76,7 +76,7 @@ export const CUTS = {
   // hornet_hedge: { all: { trisCut: 6200 } }, // l20r S1 (Squid l20q re-check): the l20q nook slide (z23 -> 20) lets the 3rd nook build (+4 hedge-2m-h3.4 alcove pieces, +1 arch, +1 snail vignette = +4,572 tris) and the l20r bee rig adds ~+1.3k (incl. shadow pass); decor+clutter thinned evenly by 6.2k tris (draws unchanged) so spawn tris <= l20p on High and Low. Reversible with ?cuts=0
 };
 
-export function createFullerDecor({ group, L2W, rims = () => [], runs = () => [], walls = () => [], nooks = () => [], tier = () => 'high', anchor = () => ({ x: 0, z: 0 }) }) {
+export function createFullerDecor({ group, L2W, rims = () => [], runs = () => [], walls = () => [], nooks = () => [], tier = () => 'high', anchor = () => ({ x: 0, z: 0 }), style = null }) {
   let root = null, token = 0, info = null;
   function clear() { token++; if (root) { root.removeFromParent(); root.traverse(o => { if (o.isInstancedMesh) o.dispose(); }); root = null; } info = null; setRouteClip(null); }
   async function build(levelId) {
@@ -228,6 +228,7 @@ export function createFullerDecor({ group, L2W, rims = () => [], runs = () => []
       if (R.length && rk.length && rk.every(k => (P[keys.indexOf(k)] || []).length)) for (const r of R) r.m.visible = false; }
     info = { levelId, keys: keys.length, draws, inst, tier: tn, shortWalls: shortRecs.length, thinned, windows: winUsed.size + '/' + wins.length, kitLod: KL.far || KL.top || KL.bucket || KL.rim || KL.band ? KL : null, buckets, band: bandKeys.map(k => k.split('/').pop()) };
     if (typeof window !== 'undefined') window.__fullerDecor = info;
+    try { style?.(root); } catch (e) {} // l20t (Beans): style fuller IMs on build (same as zones styleNew) so they aren't left un-pastelled/neon until the periodic styleScene sweep
     return info;
   }
   return { build, clear, get info() { return info; }, get root() { return root; } };

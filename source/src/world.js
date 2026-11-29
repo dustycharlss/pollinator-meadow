@@ -94,6 +94,7 @@ export async function buildWorld(scene, { quality = 1, nests = [], renderer, lit
   gtex.wrapS = gtex.wrapT = THREE.RepeatWrapping; gtex.colorSpace = THREE.SRGBColorSpace; gtex.anisotropy = 4; gtex.needsUpdate = true;
   const ground = new THREE.Mesh(tg, patchSeason(new THREE.MeshLambertMaterial({ map: gtex, vertexColors: true }), 'ground'));
   scene.add(ground); world.ground = ground; // t159u: declutter dips it under level creeks so the water shows
+  ground.userData.noCast = true; // l20t (Beans): the 12.8k-tri ground was a second shadow-caster pass on every level
 
   // water
   const water = waterSurface(new THREE.CircleGeometry(POND.r * 1.9, 40).rotateX(-Math.PI / 2), { repeat: [POND.r / 3, POND.r / 3] }); // t159u readable water
