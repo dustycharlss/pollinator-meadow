@@ -35,12 +35,37 @@ const BIOME = {
   night_market: { firefly: 6, moth: 3 }, owl_wood: { firefly: 6, moth: 3, butterfly: 2 }, moon_meadow: { firefly: 6, moth: 3, butterfly: 2 },
   storm_orchard: { 'small-bird': 2, butterfly: 2, ladybug: 2 }, grand_garden: { butterfly: 4, snail: 2, ladybug: 3, 'small-bird': 2 }, // l20s (Beans): frog removed (CUTS noCritters frog)
 };
-const BIOME_L20N = { ...BIOME };
+// l20u (Fern K): assign the per-level mixes *before* any Low snapshot. l20n copied BIOME first
+// (BIOME_L20N = { ...BIOME } then Object.assign(BIOME, FULLER_MIX)), so Act 1/2 Low fell back
+// to the generic DAY table and 15 levels did not match their journals (creek_bend Low had no
+// fish / frog / dragonfly). Low still scales to CAPS.low and keeps Low-only placement rules
+// (no shoreline-frog fallback). Species with a 1-count are kept (counts capped), not dropped.
 Object.assign(BIOME, FULLER_MIX); // l20p: Beans's per-level critter mixes (14 levels; existing types only)
 // l20r F2: levels where a frog that finds no spot in 30 tries falls back to the nearest shoreline (l20q). Only trailhead_trials asked for it
 // (and its CUTS noFrog keeps it off under the budget; ?cuts=0 brings it back). Everywhere else keeps l20n's behaviour: no spot = no frog.
 const FROG_SHORE = new Set(['trailhead_trials']);
 export const CAPS = { low: 6, med: 12, high: 18, ultra: 26 };
+/** Scale a per-level mix down to `cap`. When keepSpecies is set (Low), every species that
+ *  fits in the cap stays at ≥1 and leftover slots go to the larger original counts. The
+ *  older `n<=1 && over-cap → 0` rule is kept for High so High counts stay unchanged. */
+function scaleKinds(want, cap, keepSpecies) {
+  const entries = Object.entries(want).filter(([, n]) => n > 0);
+  const tot = entries.reduce((a, [, n]) => a + n, 0);
+  if (tot <= cap) return entries;
+  if (keepSpecies) {
+    let keep = entries;
+    if (entries.length > cap)
+      keep = entries.slice().sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, cap);
+    const out = keep.map(([k]) => [k, 1]);
+    const idx = new Map(out.map((row, i) => [row[0], i]));
+    let left = cap - out.length;
+    const order = keep.slice().sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([k]) => k);
+    for (let i = 0; left > 0; i++) { out[idx.get(order[i % order.length])][1]++; left--; }
+    return out;
+  }
+  const f = cap / Math.max(1, tot);
+  return entries.map(([k, n]) => [k, Math.max(f < 1 && n <= 1 ? 0 : 1, Math.round(n * f))]);
+}
 
 const tmpl = new Map();
 const ready = new Map(); // kind -> resolved template (or null), so spawn can place without awaiting
@@ -135,13 +160,12 @@ export function createCritters(scene, { heightAt, tier = () => 'med', prep = nul
   /** Spawn for a level. rect = world {x0,x1,z0,z1}; deep = water rects; avoid(x,z) true near the start / paths; waterY for fish. */
   async function spawn(patchId, { rect, deep = [], waterY = null, start = null } = {}) {
     clear(); const my = token; if (!rect) return;
-    // l20p: Low keeps l20n's critter mix (Beans's mixes change which rigs are drawn: +4..+11 draws on Low at the census spots).
-    const B = tier() === 'low' ? BIOME_L20N : BIOME;
-    const want = { ...(B[patchId] || DAY) }; if (deep.length && !B[patchId]) { want.frog = 2; want.dragonfly = 1; }
+    // l20u (Fern K): Low uses the same per-level mix as High (FULLER_MIX already applied to BIOME).
+    const want = { ...(BIOME[patchId] || DAY) }; if (deep.length && !BIOME[patchId]) { want.frog = 2; want.dragonfly = 1; }
     if (!deep.length || waterY == null) delete want.fish;
     { const cc = cutFor(patchId, tier()); if (cc.noCritters) for (const k of cc.noCritters) delete want[k]; } // l20q: CUTS noCritters (budget-logged, reversible with ?cuts=0)
-    const cap = CAPS[tier()] || 12, tot = Object.values(want).reduce((a, b) => a + b, 0), f = Math.min(1, cap / Math.max(1, tot));
-    const kinds = Object.entries(want).map(([k, n]) => [k, Math.max(f < 1 && n <= 1 ? 0 : 1, Math.round(n * f))]);
+    const cap = CAPS[tier()] || 12;
+    const kinds = scaleKinds(want, cap, tier() === 'low');
     let R = 1234 + patchId.length * 77; const rnd = () => (R = (R * 16807) % 2147483647) / 2147483647;
     const inW = (x, z, m = 0) => deep.some(r => x > r.x0 - m && x < r.x1 + m && z > r.z0 - m && z < r.z1 + m);
     let placed = 0;

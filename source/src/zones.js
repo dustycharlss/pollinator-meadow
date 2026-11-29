@@ -13,7 +13,7 @@ import { createIconSheet } from './act3-icons.js';
 import { setFullerLevel } from './fuller.js';
 import { fullerGeo, preloadFullerGeo } from './fuller-geo.js';
 import NOOKS from './fuller-nooks.json'; // l20p: Act 2 side nooks (spec §6)
-import { createFullerDecor, cutFor, dropped } from './fuller-decor.js';
+import { createFullerDecor, cutFor, dropped, groundSegFor } from './fuller-decor.js';
 preloadFullerGeo();
 import { setCaveLevel, installFallbackHooks, isShaderFallback, fallbackMaterial, applyGhostMaterial, refreshFallbackMaterials } from './l20-fallback.js';
 import { lodify, lodFor } from './lod.js';
@@ -714,7 +714,7 @@ export function createZones(scene, host) {
 
   function buildTerrainMesh(fn, bounds) {
     const { x0, x1, z0, z1 } = bounds;
-    const Wd = x1 - x0 + 8, D = z1 - z0 + 8, SEG = 96;
+    const Wd = x1 - x0 + 8, D = z1 - z0 + 8, SEG = groundSegFor(recipe && recipe.id, (ctx.look && ctx.look.tier) || 'high'); // l20u: Low 64 (18.4k->8.2k tris); High 96; ?cuts=0 restores 96
     const geo = new THREE.PlaneGeometry(Wd, D, SEG, SEG); geo.rotateX(-Math.PI / 2);
     const pos = geo.attributes.position, col = new Float32Array(pos.count * 3);
     const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, lem = !!recipe.lemonade;

@@ -14,15 +14,39 @@ function assetURL(rel) {
   const base = (typeof document !== 'undefined' && document.baseURI) ? document.baseURI : (BASE || './');
   try { return new URL(path, base).href; } catch (e) { return path; }
 }
-manager.setURLModifier((url) => {
-  // l20t (Squid): Kenney / three-class GLBs ask for relative Textures/colormap.png, which can
-  // resolve against the page or <base href> (staging slugs) instead of models/three-class/.
+const COLORMAP_RE = /(?:^|\/|\\)colormap\.png(?:\?|#|$)/i;
+function colormapURL() {
+  // Always an absolute URL so a TextureLoader with setPath(resourcePath) cannot prefix it.
+  const rel = 'models/three-class/Textures/colormap.png';
+  const href = assetURL((BASE || './') + rel);
+  if (/^https?:\/\//i.test(href)) return href;
+  try {
+    const origin = (typeof location !== 'undefined' && location.origin) || (typeof document !== 'undefined' && document.baseURI) || '';
+    return new URL(href, origin).href;
+  } catch (e) { return href; }
+}
+function rewriteColormap(url) {
+  // l20t/l20u (Squid): Kenney GLBs ask for relative Textures/colormap.png. The file lives at
+  // models/three-class/Textures/colormap.png (do not edit root models/). Several kit GLBs under
+  // models/x/animals|buildings|items/kenney-* use the same relative URI, so resolving against the
+  // GLB folder 404s. The l20t modifier skipped any URL that already contained
+  // models/three-class/Textures/colormap.png, which also skipped staging-prefixed misses, and it
+  // was only installed on the shared manager — hook DefaultLoadingManager too in case a loader
+  // is constructed without it.
   const s = String(url || '');
-  if (/Textures\/colormap\.png(?:\?|#|$)/i.test(s) && !/models\/three-class\/Textures\/colormap\.png/i.test(s)) {
-    return assetURL((BASE || './') + 'models/three-class/Textures/colormap.png');
-  }
-  return url;
-});
+  if (!COLORMAP_RE.test(s)) return url;
+  const ok = colormapURL();
+  const strip = u => String(u).replace(/[?#].*$/, '');
+  if (strip(s) === strip(ok)) return url;
+  // Already the real repo file, and not under /staging/<slug>/.
+  if (/\/models\/three-class\/Textures\/colormap\.png$/i.test(strip(s)) && !/\/staging\//i.test(s)) return url;
+  return ok;
+}
+manager.setURLModifier(rewriteColormap);
+if (THREE.DefaultLoadingManager && THREE.DefaultLoadingManager !== manager) {
+  const older = THREE.DefaultLoadingManager.urlModifier;
+  THREE.DefaultLoadingManager.setURLModifier((url) => rewriteColormap(older ? older(url) : url));
+}
 function loadAsyncRetry(url, tries = 3) {
   return loader.loadAsync(url).catch(e => {
     const msg = String((e && e.message) || e);

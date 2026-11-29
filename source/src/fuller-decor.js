@@ -39,6 +39,12 @@ const Q = typeof location !== 'undefined' ? location.search : '';
 const NOCUTS = /[?&]cuts=0\b/.test(Q);
 /** The CUTS entry for a level + tier ({} with ?cuts=0). zones.js reads noNooks from it. */
 export const cutFor = (levelId, tn) => NOCUTS ? {} : (CUTS[levelId] && (CUTS[levelId][tn] || CUTS[levelId].all)) || {};
+/** l20u: Low ground plane defaults to 64 segs (18,432 -> 8,192 tris, -10.2k). High stays 96. ?cuts=0 restores 96. Override with cut.groundSeg. */
+export const groundSegFor = (levelId, tn) => {
+  if (tn !== 'low' || NOCUTS) return 96;
+  const cut = (CUTS[levelId] && (CUTS[levelId].low || CUTS[levelId].all)) || {};
+  return cut.groundSeg || 64;
+};
 const OFF = k => new RegExp('[?&]fuller=(0|[^&]*no' + k + ')').test(Q);
 export const dropped = (cut, key) => !!(cut.drop && cut.drop.some(x => key === x || String(key).endsWith(x)));
 // Per-level cuts made to stay inside the draw budget (filled in from the per-level census; see l20b-notes ## l20p).
@@ -49,31 +55,33 @@ const LITE = { clutterSets: 99, vignettes: true, decor: '*', landmark: true };
 // l20s wall-kit LOD (Squid's kit): KLF = static far silhouettes (rim pieces, upper stacked courses, wall pieces > 11 m from the route,
 // far 8 m backdrops); BAND* = camera band (pieces > 12 m from the camera use the far silhouette; +1 draw per banded key).
 const KLF = { far: 11, top: true, backdrop: true, rim: true }, BAND1 = { ...KLF, band: 12, bandKeys: ['hedge-2m-h2.2'] }, BAND2 = { ...KLF, band: 12, bandKeys: ['hedge-2m-h2.2', 'hedge-2m-h3.4'] };
+// l20u Low 70k: force every kit piece onto Squid's existing far silhouette (no camera band — that would add draws and is wasted once everything is already far).
+const LOW_FAR = { ...KLF, allFar: true };
 export const CUTS = {
   // l20s (High follow-cam assist target <= 110k tris; trisCap = Beans's lite decor + clutter thinned evenly, draws unchanged)
-  cliff_orchard: { all: { kitLod: { ...KLF, band: 14 }, trisCap: 29000 } },
-  creek_bend: { all: { kitLod: KLF, trisCap: 31000 } },
-  picnic_lawn: { all: { kitLod: KLF, trisCap: 30000 } },
-  moon_meadow: { all: { kitLod: KLF } },
-  sunny_hollow: { all: { kitLod: KLF, trisCap: 27000 } },
-  windy_rise: { all: { kitLod: KLF, trisCap: 34000 } },
-  bramble_patch: { all: { kitLod: BAND2, trisCap: 21000 } },
-  sunbeam_grove: { all: { kitLod: BAND2, trisCap: 21000 } },
-  weathervane_hill: { low: { kitLod: KLF, trisCap: 24000 }, all: { kitLod: BAND2, trisCap: 24000 } }, // Low: no band (l20r Low 243 vs l20n 244)
-  owl_wood: { all: { kitLod: BAND2 } },
+  cliff_orchard: { low: { kitLod: LOW_FAR, trisCap: 29000 }, all: { kitLod: { ...KLF, band: 14 }, trisCap: 29000 } }, // l20u Low: allFar silhouettes
+  creek_bend: { low: { kitLod: LOW_FAR, trisCap: 31000, foliage: 0.85 }, all: { kitLod: KLF, trisCap: 31000 } }, // l20u Low foliage 0.85 (hairline 70.5k after allFar+ground64)
+  picnic_lawn: { low: { kitLod: LOW_FAR, trisCap: 30000, foliage: 0.70 }, all: { kitLod: KLF, trisCap: 30000 } }, // l20u Low foliage 0.70 (71.8k after allFar+ground64)
+  moon_meadow: { low: { kitLod: LOW_FAR }, all: { kitLod: KLF } },
+  sunny_hollow: { low: { kitLod: LOW_FAR, trisCap: 27000, foliage: 0.50 }, all: { kitLod: KLF, trisCap: 27000 } }, // l20u Low foliage 0.50 (76.2k after allFar+ground64)
+  windy_rise: { low: { kitLod: LOW_FAR, trisCap: 34000 }, all: { kitLod: KLF, trisCap: 34000 } },
+  bramble_patch: { low: { kitLod: LOW_FAR, trisCap: 21000, foliage: 0.46 }, all: { kitLod: BAND2, trisCap: 21000 } }, // l20u Low foliage 0.46 (0.50 was 69,854; Fern K per-level mix +342 to 70,196; keep all 6 species at 1, trim foliage ~400 tris)
+  sunbeam_grove: { low: { kitLod: LOW_FAR, trisCap: 21000, foliage: 0.52 }, all: { kitLod: BAND2, trisCap: 21000 } }, // l20u Low foliage 0.52 (76.0k after allFar+ground64)
+  weathervane_hill: { low: { kitLod: LOW_FAR, trisCap: 24000, foliage: 0.80 }, all: { kitLod: BAND2, trisCap: 24000 } }, // l20u Low allFar + foliage 0.80 (71.8k after allFar+ground64). High unchanged BAND2
+  owl_wood: { low: { kitLod: LOW_FAR }, all: { kitLod: BAND2 } },
   training_garden: { low: { none: true }, all: { trisCap: 38000 } }, // l20s: High assist 116.1k (no wall kit) -> cap // l20n Low 154; l20p 162-163 with the lighter cut (2 clutter sets + vignettes) -> none
-  log_jam: { low: { ...LITE, noNooks: true, kitLod: KLF }, all: { kitLod: { ...KLF, band: 14 } } }, // l20n Low 160 (at budget). l20s: kit LOD (High assist 118.4k -> ~102k); Low kit RESTORED (was none): kit only (LITE) + static far, census Low 154
+  log_jam: { low: { ...LITE, noNooks: true, kitLod: KLF }, all: { kitLod: { ...KLF, band: 14 } } }, // l20u: already under 70k — kitLod unchanged; Low still gets groundSeg default 64 // l20n Low 160 (at budget). l20s: kit LOD (High assist 118.4k -> ~102k); Low kit RESTORED (was none): kit only (LITE) + static far, census Low 154
   festival_glade: { low: { none: true }, all: { kitLod: KLF, trisCap: 31000 } }, // l20s: High assist 127k -> cap // l20n Low 193 (over budget already); l20p 201-210 with decor; ?fuller=0 = 193
   backyard_split: { low: { ...LITE, noNooks: true }, all: { ...LITE, keep: ['fruit-tree', 'bush-flowering'], drop: ['vignette-snail-stump', 'vignette-ladybird-picnic'] } }, // l20s: no kit LOD (no rims / far walls: KLF changed nothing; lane band would add draws on a level at its l20n max) // l20q: non-Low restores fruit-tree + bush-flowering (Beans re-check) // l20t: after ground noCast, Fern census2b High still 296/296/296 vs l20n cap 294; drop the two unique nook-vignette IMs (-2 draws). Arches, nook pockets, and the fruit-tree / bush-flowering keep stay. l20u: nookSpots (static snail/ladybug sightings) are also skipped when this drop is on (living critter-mix spawns and journal foundIn stay); ?cuts=0 still registers the sightings. Low is noNooks (unchanged). Reversible: delete `drop` or ?cuts=0
   // l20n Low 203; l20p 218 (c8) with decor + nooks, 208 with LITE (c10), 230 with none (c11): Low builds no nooks (hedges stay closed, bounds unchanged); other tiers LITE (High 297 vs l20n 281 on c12)
-  mill_pond: { low: { ...LITE, kitLod: BAND1 }, high: { clutterSets: 99, vignettes: true, kitLod: BAND1 } }, // l20n 317/241; l20p c8 318/244. l20s: band on hedge-2m-h2.2 (+1 draw; kit 28.7k -> ~14k)
-  frost_hollow: { all: { ...LITE, noNooks: true, keep: ['snowy-tree', 'snow-tuft'] } }, // l20q: restores snowy-tree + snow-tuft (Beans re-check)
+  mill_pond: { low: { ...LITE, kitLod: BAND1 }, high: { clutterSets: 99, vignettes: true, kitLod: BAND1 } }, // l20u: already under 70k — kitLod unchanged; Low still gets groundSeg default 64 // l20n 317/241; l20p c8 318/244. l20s: band on hedge-2m-h2.2 (+1 draw; kit 28.7k -> ~14k)
+  frost_hollow: { low: { ...LITE, noNooks: true, keep: ['snowy-tree', 'snow-tuft'] }, all: { ...LITE, noNooks: true, keep: ['snowy-tree', 'snow-tuft'] } }, // l20u Low: no allFar (frost lite hedges have no -far mesh; groundSeg default 64 covers the 1.6k over) // l20q: restores snowy-tree + snow-tuft (Beans re-check)
   // l20n 283/232; l20p c8 290/240; LITE 282-287 (c10, final): + noNooks
   grand_garden: { all: { noCritters: ['frog'] } }, // l20q: L23 landscape spawn 559 calls vs l20n 556 (pre-existing over 240); the fuller frog is 5 rig draws -> skip it (Low already uses the l20n mix)
   trailhead_trials: { low: { none: true }, all: { noFrog: true, trisCap: 30000 } }, // l20q H2 (Squid l20p re-check): High assist portrait 205.5k tris vs l20n 72.5k (budget 110k); fuller decor+clutter 131.6k -> trisCap 30k (thinned evenly, draws unchanged)
   // l20n Low 390; l20p c8 403. l20q: the shoreline frog fallback costs +4 draws (High mechanic-landscape 497 vs l20n 494) -> noFrog
   // l20s B4 re-test without noFrog (l20s-dev3, 2 x 16-view census): High 497 / 497 vs l20n 494 -> frog stays off; critter-mix.json drops trailhead's frog so the journal no longer promises one (noFrog kept as a guard)
-  hornet_hedge: { all: { kitLod: BAND1, trisCut: 3000 } }, // l20s: trisCut 6200 -> 3000 (half restored); band on hedge-2m-h2.2 (High assist 115.2k -> 111.4k with no cut). Was:
+  hornet_hedge: { low: { kitLod: LOW_FAR, trisCut: 3000 }, all: { kitLod: BAND1, trisCut: 3000 } }, // l20u Low: allFar; High BAND1 unchanged // l20s: trisCut 6200 -> 3000 (half restored); band on hedge-2m-h2.2 (High assist 115.2k -> 111.4k with no cut). Was:
   // hornet_hedge: { all: { trisCut: 6200 } }, // l20r S1 (Squid l20q re-check): the l20q nook slide (z23 -> 20) lets the 3rd nook build (+4 hedge-2m-h3.4 alcove pieces, +1 arch, +1 snail vignette = +4,572 tris) and the l20r bee rig adds ~+1.3k (incl. shadow pass); decor+clutter thinned evenly by 6.2k tris (draws unchanged) so spawn tris <= l20p on High and Low. Reversible with ?cuts=0
 };
 
@@ -100,11 +108,11 @@ export function createFullerDecor({ group, L2W, rims = () => [], runs = () => []
     // l20s wall-kit LOD (Squid's kit; per level via CUTS kitLod, ?kitlod=0 = off): far: m from the route past which rim / long-wall
     // pieces use the '-far' silhouettes; top: upper stacked courses always '-far'; backdrop: whole far 8 m stretches of long walls become one
     // 8 m backdrop (scaled to the wall height); rim: all level-rim hedge pieces far; bucket: m cell size so each kit key splits into per-cell InstancedMeshes (frustum culling).
-    // Lane runs, short faded walls and nooks keep the near kit (they sit on the route). Colliders unchanged.
+    // Lane runs and short faded walls stay near unless kitLod.allFar (l20u Low 70k). Nooks stay near (player walks through the arch). Colliders unchanged.
     const KLQ = (Q.match(/[?&]kitlod=([^&]*)/) || [])[1]; // test: ?kitlod=far11,top,bd,b18 (any level); 0 = off
     const KL = KLQ === '0' ? {} : KLQ ? { far: +((KLQ.match(/far(\d+)/) || [])[1] || 0), top: /top/.test(KLQ), backdrop: /bd/.test(KLQ), rim: /rim/.test(KLQ), bucket: +((KLQ.match(/(?:^|,)b(\d+)/) || [])[1] || 0), band: +((KLQ.match(/band(\d+)/) || [])[1] || 0) } : cut.kitLod || {};
     const frostK = k => levelId === 'frost_hollow' && FROST_KEYS.has(k) && !NOLITE;
-    const farK = (k, x, z, force) => (KL.far || force) && FARS.has(k) && !frostK(k) && (force || dRoute(x, z) > KL.far) ? k + '-far' : k;
+    const farK = (k, x, z, force) => (KL.far || KL.allFar || force) && FARS.has(k) && !frostK(k) && (KL.allFar || force || dRoute(x, z) > KL.far) ? k + '-far' : k;
     if (!OFF('clutter')) {
       const sets = Object.keys(L.clutter || {}); const dropN = cut.clutterSets || 0;
       const keptSets = sets.slice(0, Math.max(0, sets.length - dropN)).concat(cut.keep ? sets.slice(Math.max(0, sets.length - dropN)).filter(k => cut.keep.some(x => k.endsWith(x))) : []); // l20q: CUTS keep = restored keys
@@ -134,10 +142,10 @@ export function createFullerDecor({ group, L2W, rims = () => [], runs = () => []
       for (let z = r.z0; z < r.z1 - 0.01; z += 2) { const L2 = Math.min(2, r.z1 - z), zc = z + L2 / 2;
         const gp = (r.gaps || []).filter(([g0, g1]) => g1 > z && g0 < z + L2);
         if (gp.length) { let segs = [[z, z + L2]]; for (const [g0, g1] of gp) segs = segs.flatMap(([a, b]) => (g1 <= a || g0 >= b) ? [[a, b]] : [[a, g0], [g1, b]].filter(([p, q]) => q - p > 0.05)); // l20p nook opening: partial pieces either side
-          for (const [a, b] of segs) { const key = 'fuller/walls/hedge-2m-h' + hv; pcs.push({ key, z: (a + b) / 2, idx: add(key, r.x, (a + b) / 2, 1, Math.PI / 2, -0.1, sy, (b - a) / 2) }); }
+          for (const [a, b] of segs) { const key = farK('fuller/walls/hedge-2m-h' + hv, r.x, (a + b) / 2); pcs.push({ key, z: (a + b) / 2, idx: add(key, r.x, (a + b) / 2, 1, Math.PI / 2, -0.1, sy, (b - a) / 2) }); }
           continue; }
         const win = hv === 2.2 && L2 > 1.9 && winAt.get(r.x + ':' + zc.toFixed(2)); // l20q: a design window is used once; l20s: pre-matched above
-        const key = win ? 'fuller/walls/hedge-window-h2.2' : L2 > 1.9 ? 'fuller/walls/hedge-2m-h' + hv : 'fuller/walls/hedge-post-h' + hv;
+        const key = farK(win ? 'fuller/walls/hedge-window-h2.2' : L2 > 1.9 ? 'fuller/walls/hedge-2m-h' + hv : 'fuller/walls/hedge-post-h' + hv, r.x, zc);
         pcs.push({ key, z: zc, idx: add(key, r.x, zc, 1, Math.PI / 2, -0.1, sy) }); }
       runRecs.push({ r, pcs }); }
     // long boundary walls (>= 14 m, no camera fade): hedge or cliff kit, 2 m runs along the long axis, height variant nearest T, stacked past 7 m
@@ -156,7 +164,7 @@ export function createFullerDecor({ group, L2W, rims = () => [], runs = () => []
       wallRecs.push({ wv, keys: [...keys0] }); }
     // short faded walls: only kit keys already placed above (so 0 new draws); n pieces stretched to fit, stacked like long walls
     for (const wv of SW) { const hed = wv.look === 'hedge', V3 = hed ? [1.6, 2.2, 3.4] : [2, 4, 7], pre = hed ? 'fuller/walls/hedge-2m-h' : 'fuller/walls/cliff-2m-h';
-      const kOf = h => byKey.has(pre + h) ? pre + h : pre + h + '-far', have = V3.filter(h => byKey.has(kOf(h))); if (!have.length) continue; // l20s: or its far silhouette
+      const kOf = h => { const near = pre + h, far = near + '-far'; if (KL.allFar) return (byKey.has(far) || FARS.has(near)) ? far : near; return byKey.has(near) ? near : far; }, have = V3.filter(h => byKey.has(kOf(h)) || (KL.allFar && (byKey.has(pre + h) || byKey.has(pre + h + '-far')))); if (!have.length) continue; // l20s: or its far silhouette; l20u allFar prefers -far
       const along = Math.max(wv.w, wv.d), xAxis = wv.w >= wv.d, stack = Math.max(1, Math.ceil(wv.T / (have[have.length - 1] * 1.25))), hs = wv.T / stack;
       const hv = have.reduce((a, b) => Math.abs(b - hs) < Math.abs(a - hs) ? b : a), sy = hs / hv, key = kOf(hv), n = Math.max(1, Math.round(along / 2)), sc = along / (2 * n);
       const cy = Math.cos(wv.yaw), sn = Math.sin(wv.yaw), at = c => { const lx = xAxis ? c : 0, lz = xAxis ? 0 : c; return [wv.x + lx * cy + lz * sn, wv.z - lx * sn + lz * cy]; }, pcs = [];
@@ -171,6 +179,12 @@ export function createFullerDecor({ group, L2W, rims = () => [], runs = () => []
     // one of them by its distance to the camera (throttled, on render; l20t: 1.5 m hysteresis + staggered flips), so only the pieces around the camera pay near-kit tris
     const bandKeys = KL.band ? keys.filter(k => FARS.has(k) && !frostK(k) && byKey.has(k) && (!KL.bandKeys || KL.bandKeys.some(x => k.endsWith(x)))) : [];
     const [P, PF] = await Promise.all([Promise.all(keys.map(k => partsOf(k, levelId))), Promise.all(bandKeys.map(k => partsOf(k + '-far', levelId)))]); if (my !== token) return null;
+    // l20u: cut.foliage = 0..1 keeps that fraction of box-tree / flower-clump / mushroom-cluster instances (Low 70k). >= 1 per key, draws unchanged. ?cuts=0 restores.
+    const FOLIAGE_RE = /^fuller\/decor\/(box-tree-[sml]|flower-clump|mushroom-cluster)$/;
+    if (cut.foliage != null && cut.foliage < 1) {
+      const f = +cut.foliage;
+      keys.forEach(k => { if (!FOLIAGE_RE.test(k) || !byKey.has(k)) return; const pl = byKey.get(k), out = pl.filter((_, i) => Math.floor((i + 1) * f) > Math.floor(i * f)); byKey.set(k, out.length ? out : pl.slice(0, 1)); });
+    }
     // l20q H2: CUTS trisCap = thin decor + clutter placements evenly (stride sampling, >= 1 per key, so draws are unchanged) until the
     // fuller decor/clutter tris fit the cap. Instanced meshes draw every instance whenever the bounding sphere is in view, so this is the only lever.
     let thinned = null;
