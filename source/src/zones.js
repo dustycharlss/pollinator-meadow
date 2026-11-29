@@ -610,7 +610,7 @@ export function createZones(scene, host) {
   // art pass: the few hard-coded forest greens / dark browns used by B.tree, hedges and logs map onto Golden Hour Pastel swatches
   const B_REMAP = { 0x3f8a35: 0x5cc48a, 0x4fa044: 0x6fd39a, 0x6b4a30: 0xa06a5a, 0x4f9a3e: 0x58b878, 0x5a3b22: 0x8a5a4a, 0x5fae4a: 0x79cf8c };
   const mat = (c, e = 0) => { if (typeof c === 'number' && B_REMAP[c] != null) c = B_REMAP[c]; const k = c + ':' + e; if (!mats.has(k)) { const m = new THREE.MeshLambertMaterial({ color: c, emissive: e ? c : 0, emissiveIntensity: e, flatShading: true }); mats.set(k, m); if (matLive) styleNew(new THREE.Mesh(STYLE_GEO, m)); } return mats.get(k); };
-  let matLive = false, warmSpr = null, warmGlb = new Map(), warmTex = null, warmBox = null; const STYLE_GEO = new THREE.BufferGeometry();
+  let matLive = false, warmSpr = null, warmGlb = new Map(), warmTex = null, warmBox = null, warmVcBox = null; const STYLE_GEO = new THREE.BufferGeometry();
   const gy = (x, z) => { if (sampleH) { const h = sampleH(x, z); if (h != null) return h; } return (ctx.meadowHeightAt || ctx.heightAt)(A.x + x, A.z + z); };
   const W = (x, z) => ({ x: A.x + x, z: A.z + z });
   const texL = new THREE.TextureLoader(), badgeMat = {};
@@ -4577,6 +4577,32 @@ export function createZones(scene, host) {
         warmGlb.set(sig, set);
       }
       for (const o of set) { group.add(o); temp.push(o); }
+    } catch (e) {}
+    // l20t (Fern): fuller kit/decor GLBs ship a MeshStandardMaterial named fuller_vc (vertex colours, no map).
+    // The Lambert stand-ins above do not compile that program, so a late/far IM can hitch mid-play (seen on mill_pond).
+    // Warm instanced + non-instanced receiveShadow variants here, styled like play; undo removes them (0 play draws).
+    try {
+      if (!warmVcBox) {
+        warmVcBox = new THREE.BoxGeometry(0.01, 0.01, 0.01);
+        const n = warmVcBox.attributes.position.count, col = new Float32Array(n * 3); col.fill(1);
+        warmVcBox.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      }
+      const probeVc = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0, roughness: 0.8, name: 'fuller_vc' });
+      styleNew(new THREE.Mesh(warmVcBox, probeVc));
+      const sigVc = 'vc|' + (probeVc.customProgramCacheKey ? probeVc.customProgramCacheKey() : '');
+      let setVc = warmGlb.get(sigVc);
+      if (!setVc) {
+        setVc = [];
+        for (const inst of [true, false]) {
+          const m = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0, roughness: 0.8, name: 'fuller_vc' });
+          const o = inst ? new THREE.InstancedMesh(warmVcBox, m, 1) : new THREE.Mesh(warmVcBox, m);
+          if (inst) o.setMatrixAt(0, new THREE.Matrix4());
+          o.receiveShadow = true; o.castShadow = false;
+          styleNew(o); setVc.push(o);
+        }
+        warmGlb.set(sigVc, setVc);
+      }
+      for (const o of setVc) { group.add(o); temp.push(o); }
     } catch (e) {}
     const undo = () => { try { tintSeasonal((a2 && a2.season) || 'summer'); } catch (e) {} for (const o of hidden) { if (o.userData.show) o.userData.show(false); else o.visible = false; } for (const o of temp) { if (o && o._iconUnwarm) o._iconUnwarm(); else o.parent?.remove(o); } };
     if (!recipe.kid) return undo;

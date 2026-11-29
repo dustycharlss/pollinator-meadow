@@ -40,8 +40,9 @@ const NOCUTS = /[?&]cuts=0\b/.test(Q);
 /** The CUTS entry for a level + tier ({} with ?cuts=0). zones.js reads noNooks from it. */
 export const cutFor = (levelId, tn) => NOCUTS ? {} : (CUTS[levelId] && (CUTS[levelId][tn] || CUTS[levelId].all)) || {};
 const OFF = k => new RegExp('[?&]fuller=(0|[^&]*no' + k + ')').test(Q);
+const dropped = (cut, key) => !!(cut.drop && cut.drop.some(x => key === x || String(key).endsWith(x)));
 // Per-level cuts made to stay inside the draw budget (filled in from the per-level census; see l20b-notes ## l20p).
-// Keys: per tier ('low'/'med'/'high'/'ultra') or 'all'. { trisCap: n / trisCut: n (thin decor+clutter evenly to n tris / by n tris, draws unchanged), clutterSets: n (drop the last n sets), vignettes: true, decor: [keys], landmark: true, kit: true, shortKit: true, nooks: true (arch + vignettes only), noNooks: true (zones builds no nooks on that tier: closed hedges, l20n bounds), none: true }
+// Keys: per tier ('low'/'med'/'high'/'ultra') or 'all'. { trisCap: n / trisCut: n (thin decor+clutter evenly to n tris / by n tris, draws unchanged), clutterSets: n (drop the last n sets), vignettes: true, decor: [keys], drop: [keys] (skip named decor/vignette keys, incl. nook vignettes; arches stay), landmark: true, kit: true, shortKit: true, nooks: true (arch + vignettes only), noNooks: true (zones builds no nooks on that tier: closed hedges, l20n bounds), none: true }
 // l20p census 10:20 AM America/Chicago (l20n baseline vs l20p, Low max): training_garden 154 -> 162, log_jam 160 -> 172 (fuller pushed them over).
 // LITE = keep the wall kits + nooks (they replace boxes / colliders), drop all decor, clutter, vignettes and the landmark.
 const LITE = { clutterSets: 99, vignettes: true, decor: '*', landmark: true };
@@ -63,7 +64,7 @@ export const CUTS = {
   training_garden: { low: { none: true }, all: { trisCap: 38000 } }, // l20s: High assist 116.1k (no wall kit) -> cap // l20n Low 154; l20p 162-163 with the lighter cut (2 clutter sets + vignettes) -> none
   log_jam: { low: { ...LITE, noNooks: true, kitLod: KLF }, all: { kitLod: { ...KLF, band: 14 } } }, // l20n Low 160 (at budget). l20s: kit LOD (High assist 118.4k -> ~102k); Low kit RESTORED (was none): kit only (LITE) + static far, census Low 154
   festival_glade: { low: { none: true }, all: { kitLod: KLF, trisCap: 31000 } }, // l20s: High assist 127k -> cap // l20n Low 193 (over budget already); l20p 201-210 with decor; ?fuller=0 = 193
-  backyard_split: { low: { ...LITE, noNooks: true }, all: { ...LITE, keep: ['fruit-tree', 'bush-flowering'] } }, // l20s: no kit LOD (no rims / far walls: KLF changed nothing; lane band would add draws on a level at its l20n max) // l20q: non-Low restores fruit-tree + bush-flowering (Beans re-check)
+  backyard_split: { low: { ...LITE, noNooks: true }, all: { ...LITE, keep: ['fruit-tree', 'bush-flowering'], drop: ['vignette-snail-stump', 'vignette-ladybird-picnic'] } }, // l20s: no kit LOD (no rims / far walls: KLF changed nothing; lane band would add draws on a level at its l20n max) // l20q: non-Low restores fruit-tree + bush-flowering (Beans re-check) // l20t: after ground noCast, Fern census2b High still 296/296/296 vs l20n cap 294; drop the two unique nook-vignette IMs (-2 draws). Arches, nook pockets, critter spawns, and the fruit-tree / bush-flowering keep stay. Low is noNooks (unchanged). Reversible: delete `drop` or ?cuts=0
   // l20n Low 203; l20p 218 (c8) with decor + nooks, 208 with LITE (c10), 230 with none (c11): Low builds no nooks (hedges stay closed, bounds unchanged); other tiers LITE (High 297 vs l20n 281 on c12)
   mill_pond: { low: { ...LITE, kitLod: BAND1 }, high: { clutterSets: 99, vignettes: true, kitLod: BAND1 } }, // l20n 317/241; l20p c8 318/244. l20s: band on hedge-2m-h2.2 (+1 draw; kit 28.7k -> ~14k)
   frost_hollow: { all: { ...LITE, noNooks: true, keep: ['snowy-tree', 'snow-tuft'] } }, // l20q: restores snowy-tree + snow-tuft (Beans re-check)
@@ -92,8 +93,8 @@ export function createFullerDecor({ group, L2W, rims = () => [], runs = () => []
     setRouteClip({ route: (D.route || []).map(([x, z]) => [A.x + x, A.z + z]), half: D.routeHalfWidth || 2.5, lane: D.lane ? [A.x + D.lane[0], A.x + D.lane[1], A.z + D.lane[2], A.z + D.lane[3]] : null, keep: (D.keepClear || []).map(k => ({ x: A.x + (k.x ?? k[0]), z: A.z + (k.z ?? k[1]), r: k.r ?? k[2] ?? 1.5 })) });
     // collect placements per key: [x, z, scale, yaw, yOff]
     const byKey = new Map(); const add = (key, x, z, s, yaw, yo = 0, sy = 1, sl = 1) => { if (!byKey.has(key)) byKey.set(key, []); const l = byKey.get(key); l.push([x, z, s, yaw, yo, sy, sl]); return l.length - 1; };
-    if (!OFF('decor')) for (const d of L.decor || []) { if (cut.decor && (cut.decor === '*' || cut.decor.includes(d.key)) && !(cut.keep && cut.keep.some(k => d.key.endsWith(k)))) continue; add(d.key, d.x, d.z, d.s ?? 1, d.yaw || 0); }
-    if (!OFF('vig') && !cut.vignettes) for (const v of L.vignettes || []) add(v.key, v.x, v.z, v.s ?? 1, v.yaw || 0);
+    if (!OFF('decor')) for (const d of L.decor || []) { if (cut.decor && (cut.decor === '*' || cut.decor.includes(d.key)) && !(cut.keep && cut.keep.some(k => d.key.endsWith(k)))) continue; if (dropped(cut, d.key)) continue; add(d.key, d.x, d.z, d.s ?? 1, d.yaw || 0); }
+    if (!OFF('vig') && !cut.vignettes) for (const v of L.vignettes || []) { if (dropped(cut, v.key)) continue; add(v.key, v.x, v.z, v.s ?? 1, v.yaw || 0); }
     const route = D.route && D.route.length ? D.route : [[0, 0]];
     const dRoute = (x, z) => { let b = 1e9; for (let i = 0; i < route.length; i++) { const a = route[i], c = route[Math.min(i + 1, route.length - 1)]; const vx = c[0] - a[0], vz = c[1] - a[1], l2 = vx * vx + vz * vz || 1; let t = ((x - a[0]) * vx + (z - a[1]) * vz) / l2; t = Math.max(0, Math.min(1, t)); b = Math.min(b, Math.hypot(x - a[0] - vx * t, z - a[1] - vz * t)); } return b; };
     // l20s wall-kit LOD (Squid's kit; per level via CUTS kitLod, ?kitlod=0 = off): far: m from the route past which rim / long-wall
@@ -163,7 +164,7 @@ export function createFullerDecor({ group, L2W, rims = () => [], runs = () => []
       shortRecs.push({ wv, pcs }); }
     // Act 2 nooks: arch over the opening + critter vignette in the pocket (visual only; zones owns colliders and the bloom reward)
     if (!OFF('nook') && !cut.nooks) for (const n of nooks()) { add(n.arch, n.hx, n.z, 1, Math.PI / 2, -0.1);
-      if (n.reward !== 'bloom') add(n.reward === 'snail' ? 'fuller/vignettes/vignette-snail-stump' : 'fuller/vignettes/vignette-ladybird-picnic', n.px, n.pz, 0.8, n.e > 0 ? -Math.PI / 2 : Math.PI / 2); }
+      if (n.reward !== 'bloom') { const vk = n.reward === 'snail' ? 'fuller/vignettes/vignette-snail-stump' : 'fuller/vignettes/vignette-ladybird-picnic'; if (!dropped(cut, vk)) add(vk, n.px, n.pz, 0.8, n.e > 0 ? -Math.PI / 2 : Math.PI / 2); } }
     const lm = !OFF('lm') && !cut.landmark && L.landmark && L.landmark.key ? L.landmark : null;
     const keys = [...byKey.keys()]; if (lm) keys.push(lm.key);
     // l20s camera band (KL.band m): these kit keys get a near + a far InstancedMesh (+1 draw each) and each placement is re-sorted into
