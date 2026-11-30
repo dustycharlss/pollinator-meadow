@@ -58,6 +58,20 @@ if (THREE.DefaultLoadingManager && THREE.DefaultLoadingManager !== manager) {
 // Fix: URL modifier + prototype resolveURL on every LoadingManager, LoaderUtils
 // resolveURL, and a load() rewrite that does not clobber resolveURL. The global
 // fetch wrap is removed (Beans). Do not edit model files.
+//
+// l20z (Squid l20y official tree): URL resolution is fixed (no 404s), but a High
+// startLevel from sunny_hollow-ground-bee-stone-landscape into creek_bend bells+tips
+// still logged the same GLTFLoader message. The resolved colormap request was
+// net::ERR_ABORTED (in-flight ImageBitmapLoader fetch cancelled on level-switch
+// teardown — the loader is wired to manager.abortController) and then a 200 a few
+// seconds later; GLTFLoader treats that abort as a texture load failure.
+// Fix (a): prefetch the shared colormap once with a native, unabortable fetch,
+// cache the ImageBitmap / Texture, and reuse it across level switches via a
+// GLTFLoader plugin (loadTexture keyed on colormap.png) plus ImageBitmapLoader /
+// TextureLoader / ImageLoader short-circuits. Teardown cannot abort the shared
+// load, and later parses never start a new colormap fetch. Keep the l20y URL
+// modifier; keep fetch native (no global wrap). Do not enable THREE.Cache globally
+// and do not edit model files.
 (function installColormapHooks() {
   const applyModifier = (mgr) => {
     if (!mgr || typeof mgr.setURLModifier !== 'function' || mgr.__l20yMod) return;
@@ -79,6 +93,77 @@ if (THREE.DefaultLoadingManager && THREE.DefaultLoadingManager !== manager) {
     // constructed and any created later. applyModifier also stamps the shared
     // setURLModifier on the known managers below.
   }
+
+  const FILTERS = {
+    9728: THREE.NearestFilter,
+    9729: THREE.LinearFilter,
+    9984: THREE.NearestMipmapNearestFilter,
+    9985: THREE.LinearMipmapNearestFilter,
+    9986: THREE.NearestMipmapLinearFilter,
+    9987: THREE.LinearMipmapLinearFilter
+  };
+  const WRAPS = {
+    33071: THREE.ClampToEdgeWrapping,
+    33648: THREE.MirroredRepeatWrapping,
+    10497: THREE.RepeatWrapping
+  };
+
+  let colormapBlobP = null, colormapBitmapP = null, colormapTextureP = null;
+  function loadColormapBlob() {
+    if (colormapBlobP) return colormapBlobP;
+    const url = colormapURL();
+    // Native fetch, no AbortSignal — level teardown must not cancel this.
+    colormapBlobP = fetch(url, { credentials: 'same-origin' }).then((res) => {
+      if (!res.ok) throw new Error('colormap http ' + res.status);
+      return res.blob();
+    }).catch((e) => { colormapBlobP = null; throw e; });
+    return colormapBlobP;
+  }
+  function loadColormapBitmap() {
+    if (colormapBitmapP) return colormapBitmapP;
+    colormapBitmapP = loadColormapBlob().then((blob) => {
+      if (typeof createImageBitmap === 'function') {
+        return createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+      }
+      return new Promise((resolve, reject) => {
+        const img = new Image();
+        const obj = URL.createObjectURL(blob);
+        img.onload = () => { try { URL.revokeObjectURL(obj); } catch (e) {} resolve(img); };
+        img.onerror = (err) => { try { URL.revokeObjectURL(obj); } catch (e) {} reject(err || new Error('colormap image')); };
+        img.src = obj;
+      });
+    }).catch((e) => { colormapBitmapP = null; throw e; });
+    return colormapBitmapP;
+  }
+  function loadColormapImageEl() {
+    return loadColormapBlob().then((blob) => new Promise((resolve, reject) => {
+      const img = new Image();
+      const obj = URL.createObjectURL(blob);
+      img.onload = () => resolve(img);
+      img.onerror = (err) => { try { URL.revokeObjectURL(obj); } catch (e) {} reject(err || new Error('colormap image')); };
+      img.src = obj;
+    }));
+  }
+  function loadColormapTexture() {
+    if (colormapTextureP) return colormapTextureP;
+    colormapTextureP = loadColormapBitmap().then((bmp) => {
+      const t = new THREE.Texture(bmp);
+      t.needsUpdate = true;
+      t.flipY = false;
+      t.name = 'Textures/colormap.png';
+      t.userData.mimeType = 'image/png';
+      return t;
+    }).catch((e) => { colormapTextureP = null; throw e; });
+    return colormapTextureP;
+  }
+  // Kick the shared fetch immediately so a later startLevel cannot abort it mid-flight.
+  try { loadColormapBitmap(); } catch (e) {}
+
+  function isImageLikeLoader(loader, Ctor) {
+    return !!(loader.isImageBitmapLoader || loader.isTextureLoader || loader.isImageLoader
+      || Ctor === THREE.ImageBitmapLoader || Ctor === THREE.TextureLoader || Ctor === THREE.ImageLoader);
+  }
+
   const patchLoad = (Ctor) => {
     if (!Ctor || !Ctor.prototype || Ctor.prototype.__l20yCm) return;
     const orig = Ctor.prototype.load;
@@ -91,8 +176,34 @@ if (THREE.DefaultLoadingManager && THREE.DefaultLoadingManager !== manager) {
       // Pass an already-absolute URL; do not clobber manager.resolveURL (l20x race).
       const savedPath = this.path;
       this.path = '';
-      try { return orig.call(this, u, onLoad, onProgress, onError); }
-      finally { this.path = savedPath; }
+      try {
+        if (COLORMAP_RE.test(String(u)) && isImageLikeLoader(this, Ctor)) {
+          const mgr = this.manager;
+          const key = u;
+          const isBitmap = this.isImageBitmapLoader || Ctor === THREE.ImageBitmapLoader;
+          const isImage = this.isImageLoader || Ctor === THREE.ImageLoader;
+          const p = isBitmap ? loadColormapBitmap()
+            : isImage ? loadColormapImageEl()
+            : loadColormapTexture().then((t) => t.clone());
+          p.then((val) => {
+            try { mgr && mgr.itemStart && mgr.itemStart(key); } catch (e) {}
+            try { onLoad && onLoad(val); } catch (e) {}
+            try { mgr && mgr.itemEnd && mgr.itemEnd(key); } catch (e) {}
+          }, (err) => {
+            // Prefetch miss: fall back to the original loader (native fetch).
+            const sp = this.path;
+            this.path = '';
+            try { return orig.call(this, u, onLoad, onProgress, onError); }
+            catch (e2) {
+              try { onError && onError(err); } catch (e) {}
+              try { mgr && mgr.itemError && mgr.itemError(key); mgr && mgr.itemEnd && mgr.itemEnd(key); } catch (e) {}
+            }
+            finally { this.path = sp; }
+          });
+          return;
+        }
+        return orig.call(this, u, onLoad, onProgress, onError);
+      } finally { this.path = savedPath; }
     };
     Ctor.prototype.__l20yCm = true;
   };
@@ -104,6 +215,43 @@ if (THREE.DefaultLoadingManager && THREE.DefaultLoadingManager !== manager) {
     const _ru = THREE.LoaderUtils.resolveURL.bind(THREE.LoaderUtils);
     THREE.LoaderUtils.resolveURL = function (url, path) { return rewriteColormap(_ru(url, path)); };
     THREE.LoaderUtils.__l20yCm = true;
+  }
+
+  // Preferred path: GLTFLoader plugin so loadTexture never enters loadImageSource
+  // (which console.error's the unresolved sourceURI on AbortError).
+  if (loader && typeof loader.register === 'function' && !loader.__l20zCm) {
+    loader.register(function l20zColormapPlugin(parser) {
+      return {
+        name: 'L20Z_colormap_cache',
+        loadTexture(textureIndex) {
+          const json = parser.json || {};
+          const textureDef = json.textures && json.textures[textureIndex];
+          if (!textureDef) return null;
+          const sourceDef = json.images && json.images[textureDef.source];
+          const uri = sourceDef && sourceDef.uri;
+          if (!uri || !COLORMAP_RE.test(String(uri))) return null;
+          const cacheKey = (sourceDef.uri || sourceDef.bufferView) + ':' + textureDef.sampler;
+          if (parser.textureCache && parser.textureCache[cacheKey]) return parser.textureCache[cacheKey];
+          const promise = loadColormapTexture().then((base) => {
+            const texture = base.clone();
+            texture.needsUpdate = true;
+            texture.flipY = false;
+            texture.name = textureDef.name || sourceDef.name || sourceDef.uri || '';
+            const sampler = (json.samplers || {})[textureDef.sampler] || {};
+            texture.magFilter = FILTERS[sampler.magFilter] || THREE.LinearFilter;
+            texture.minFilter = FILTERS[sampler.minFilter] || THREE.LinearMipmapLinearFilter;
+            texture.wrapS = WRAPS[sampler.wrapS] || THREE.RepeatWrapping;
+            texture.wrapT = WRAPS[sampler.wrapT] || THREE.RepeatWrapping;
+            texture.generateMipmaps = texture.minFilter !== THREE.NearestFilter && texture.minFilter !== THREE.LinearFilter;
+            if (parser.associations && parser.associations.set) parser.associations.set(texture, { textures: textureIndex });
+            return texture;
+          }).catch(() => parser.loadTexture(textureIndex));
+          if (parser.textureCache) parser.textureCache[cacheKey] = promise;
+          return promise;
+        }
+      };
+    });
+    loader.__l20zCm = true;
   }
 })();
 function loadAsyncRetry(url, tries = 3) {
