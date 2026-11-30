@@ -955,7 +955,7 @@ function declutterOn(r) {
   const C = scene.children;
   for (let i = DCL.W[0]; i < DCL.W[1] && i < C.length; i++) {
     const o = C[i];
-    if (ADVENTURE) { if (o !== world.ground || isCaveLevel() || (look && look.tier === 'low')) dclLayer(o); continue; } // campaign hides the meadow; the cave also hides the meadow ground. l20w: Low also hides the 12.8k meadow plane (vertices under the level are already dipped but the whole mesh was still submitted). High keeps the dipped skirt. No +draws.
+    if (ADVENTURE) { if (o !== world.ground || isCaveLevel()) dclLayer(o); continue; } // campaign hides the meadow; the cave also hides the meadow ground. l20x: Low keeps world.ground visible (32-seg plane from buildWorld) so far trees don't float on sky. High still uses the dipped 12.8k plane.
     if (o.isInstancedMesh && o.userData.lodBucket) continue; // polish3: LOD buckets declutter below
     if (o.isInstancedMesh) {
       const a = o.instanceMatrix.array, idx = [], save = [];
@@ -979,6 +979,8 @@ function declutterOn(r) {
   // ground stayed on layer 0 and sat up to a metre above the L1 (sunny_hollow) and
   // Trailhead exit floors, so Bear and Bee clipped into the visible dirt by the pink stone and flag.
   const G = world.ground, D = zones?.deepRects?.() || [], R = DCL.rect;
+  // l20x: Low no longer hides world.ground (see buildWorld's 32-seg meadow plane). Both
+  // tiers dip verts under water + the level pad so the meadow doesn't poke through the floor.
   if (G && (D.length || R)) { const pa = G.geometry.attributes.position, tf = G.matrixWorld, v = new THREE.Vector3(), save = [];
     const inWater = (x, z) => D.some(r => x > r.x0 - 1.6 && x < r.x1 + 1.6 && z > r.z0 - 1.6 && z < r.z1 + 1.6);
     const inLevel = (x, z) => R && x > R.x0 - 6 && x < R.x1 + 6 && z > R.z0 - 6 && z < R.z1 + 6;
@@ -2601,7 +2603,7 @@ async function boot() {
   const nestInfo = SPECIES_ORDER.map(id => SPECIES[id].nest);
   setLoad(0.05, 'Loading creatures…'); await loadMany(NEEDED, p => setLoad(0.05 + p * 0.2));
   setLoad(0.3, 'Growing the meadow…');
-  DCL.W[0] = scene.children.length; setLodLite(ADVENTURE); world = await buildWorld(scene, { quality: QUALITY, nests: nestInfo, renderer, lite: ADVENTURE }); resize(); DCL.W[1] = scene.children.length;
+  DCL.W[0] = scene.children.length; setLodLite(ADVENTURE); world = await buildWorld(scene, { quality: QUALITY, nests: nestInfo, renderer, lite: ADVENTURE, tier: look && look.tier }); resize(); DCL.W[1] = scene.children.length;
   setLoad(0.7, 'Waking the pollinators…');
   riders = await buildRiders(scene); gearFx = createGear(scene, riders); for (const id of SPECIES_ORDER) gearFx.set(id, save.gear[id].t); DCL.AMB[0] = scene.children.length; ambient = await buildAmbient(scene, world, QUALITY); groundAmb = buildGroundAmbient(scene, world, QUALITY); DCL.AMB[1] = scene.children.length;
   setLoad(0.85, 'Building nests…'); DCL.NEST[0] = scene.children.length; nests = await buildNests(scene);

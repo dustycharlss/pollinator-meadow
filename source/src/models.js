@@ -84,6 +84,27 @@ if (THREE.DefaultLoadingManager && THREE.DefaultLoadingManager !== manager) {
   patchLoad(THREE.TextureLoader);
   patchLoad(THREE.ImageLoader);
   patchLoad(THREE.ImageBitmapLoader);
+  // l20x S1 (Squid l20w): picnic_lawn assist landscape High still 404'd the relative
+  // Textures/colormap.png. GLTFLoader calls LoaderUtils.resolveURL (a static helper, not
+  // the manager hook) and ImageBitmapLoader then fetch()es that string. If options.path
+  // is empty the URL stays "Textures/colormap.png" and fetch is page-relative (staging
+  // 404). Patch both so the rewrite always runs, including High-only late LOD/assist loads.
+  if (THREE.LoaderUtils && THREE.LoaderUtils.resolveURL && !THREE.LoaderUtils.__l20xCm) {
+    const _ru = THREE.LoaderUtils.resolveURL.bind(THREE.LoaderUtils);
+    THREE.LoaderUtils.resolveURL = function (url, path) { return rewriteColormap(_ru(url, path)); };
+    THREE.LoaderUtils.__l20xCm = true;
+  }
+  if (typeof fetch === 'function' && !globalThis.__l20xCmFetch) {
+    const _fetch = fetch.bind(globalThis);
+    globalThis.fetch = function (input, init) {
+      if (typeof input === 'string' && COLORMAP_RE.test(input)) input = rewriteColormap(input);
+      else if (input && typeof Request !== 'undefined' && input instanceof Request && COLORMAP_RE.test(input.url)) {
+        input = new Request(rewriteColormap(input.url), input);
+      }
+      return _fetch(input, init);
+    };
+    globalThis.__l20xCmFetch = true;
+  }
 })();
 function loadAsyncRetry(url, tries = 3) {
   return loader.loadAsync(url).catch(e => {

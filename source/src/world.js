@@ -60,7 +60,7 @@ function zoneWeights(x, z, out) {
   out.multiplyScalar(1 / tot);
 }
 
-export async function buildWorld(scene, { quality = 1, nests = [], renderer, lite = false }) {
+export async function buildWorld(scene, { quality = 1, nests = [], renderer, lite = false, tier = null }) {
   // art pass / perf fix 1 (lite = campaign): no HDR sky (look.js draws the preset-B shader dome), no free-roam plant/tree GLBs,
   // a lighter terrain and a token grass field. The meadow is behind the title art and hidden inside levels, so none of it shows.
   const world = { heightAt, colliders: [], solids: [], canopies: [], blooms: null, update: null };
@@ -76,11 +76,17 @@ export async function buildWorld(scene, { quality = 1, nests = [], renderer, lit
   }
 
   // ---------- terrain ----------
-  const SEG = lite ? 80 : 150, SIZE = (WORLD_R + 20) * 2;
+  // l20x: Low keeps world.ground visible (the l20w hide left far trees on beige sky) but
+  // builds a cheaper meadow plane — 32 segs / 2,048 tris vs lite's 80 / 12,800. Same
+  // material + vertex colours, 0 new programs, +0 draws vs l20v (High stays 80).
+  // Sits 0.28 m below heightAt so the dipped overlap does not z-fight the level pad.
+  const lowG = lite && tier === 'low';
+  const SEG = lowG ? 32 : lite ? 80 : 150, SIZE = (WORLD_R + 20) * 2;
   const tg = new THREE.PlaneGeometry(SIZE, SIZE, SEG, SEG); tg.rotateX(-Math.PI / 2);
   const pa = tg.attributes.position, col = new Float32Array(pa.count * 3), tmp = new THREE.Color();
+  const yDrop = lowG ? 0.28 : 0;
   for (let i = 0; i < pa.count; i++) {
-    const x = pa.getX(i), z = pa.getZ(i), y = heightAt(x, z); pa.setY(i, y);
+    const x = pa.getX(i), z = pa.getZ(i), y = heightAt(x, z) - yDrop; pa.setY(i, y);
     zoneWeights(x, z, tmp);
     const n = 0.92 + 0.08 * Math.sin(x * 0.3) * Math.cos(z * 0.27);
     { const dp = Math.hypot(x - POND.x, z - POND.z); if (dp < POND.r * 1.9) tmp.lerp(new THREE.Color(0.86, 0.76, 0.5), 0.75); } // sandy shore ring only at the real pond

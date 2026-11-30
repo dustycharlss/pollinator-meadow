@@ -60,7 +60,7 @@ const LOW_FAR = { ...KLF, allFar: true };
 export const CUTS = {
   // l20s (High follow-cam assist target <= 110k tris; trisCap = Beans's lite decor + clutter thinned evenly, draws unchanged)
   cliff_orchard: { low: { kitLod: LOW_FAR, trisCap: 16000, groundSeg: 48 }, all: { kitLod: { ...KLF, band: 14 }, trisCap: 29000 } }, // l20w W2: fruit-tree isn't in FOLIAGE_RE; trisCap 29000→16000 + groundSeg 48 (after still 68.0k). High unchanged.
-  creek_bend: { low: { kitLod: LOW_FAR, trisCap: 31000, foliage: 0.48 }, all: { kitLod: KLF, trisCap: 31000 } }, // l20w W2: Low foliage 0.85→0.48 (after worst 66.7k). High unchanged.
+  creek_bend: { low: { kitLod: LOW_FAR, trisCap: 31000, foliage: 0.48, drop: ['vignette-snail-stump'] }, all: { kitLod: KLF, trisCap: 31000, drop: ['vignette-snail-stump'] } }, // l20w W2: Low foliage 0.85→0.48. l20x W23: drop the 3 snail-stump vignettes on both tiers (snail.foundIn no longer lists creek; no live snail / nook). Reversible: delete `drop` or ?cuts=0. High otherwise unchanged.
   picnic_lawn: { low: { kitLod: LOW_FAR, trisCap: 20000, foliage: 0.24, groundSeg: 48 }, all: { kitLod: KLF, trisCap: 30000 } }, // l20w W2: foliage 0.70→0.24, trisCap 30000→20000, groundSeg 48 (after2 66,332; -3.6k ground). High unchanged.
   moon_meadow: { low: { kitLod: LOW_FAR, foliage: 0.70 }, all: { kitLod: KLF } }, // l20w W2: Low foliage 0.70 on night-tree (SPAWN_R; after worst 66.9k, baseline undercounted). High unchanged.
   sunny_hollow: { low: { kitLod: LOW_FAR, trisCap: 27000, foliage: 0.40 }, all: { kitLod: KLF, trisCap: 27000 } }, // l20w W2: Low foliage 0.50→0.40 (spawn portrait worst 68.6k @412). High unchanged. S2 SPAWN_R=12 keeps the near canopy.
