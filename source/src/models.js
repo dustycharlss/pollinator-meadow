@@ -47,22 +47,40 @@ if (THREE.DefaultLoadingManager && THREE.DefaultLoadingManager !== manager) {
   const older = THREE.DefaultLoadingManager.urlModifier;
   THREE.DefaultLoadingManager.setURLModifier((url) => rewriteColormap(older ? older(url) : url));
 }
-// l20v S1 (Squid l20u): High-only kit/LOD-near GLBs still logged "Couldn't load texture Textures/colormap.png".
-// GLTFLoader resolves the relative URI against the GLB folder *before* the loader (LoaderUtils.resolveURL,
-// not the manager hook). Some High-only loaders also use a private LoadingManager or ImageBitmapLoader
-// created before this module's hook. Patch resolveURL on every manager and File/Image/ImageBitmap/Texture
-// loaders so the rewrite always runs on the final URL, then pass an already-absolute path through.
+// l20y S1 (Squid l20x official tree): the High picnic assist-landscape console error
+// "THREE.GLTFLoader: Couldn't load texture Textures/colormap.png" logs the GLB's
+// unresolved sourceURI even when the fetch URL was rewritten — see GLTFLoader
+// loadImageSource().catch. Official order still hit a real miss: a late GLTFParser
+// (new ImageBitmapLoader + private path) can bypass a hook, and the l20x load()
+// wrapper assigned mgr.resolveURL = (x)=>x around orig.load, which under overlapping
+// loads could leave DefaultLoadingManager.resolveURL stuck as identity (so a later
+// ImageBitmapLoader used the bare relative URI and 404'd on /staging/).
+// Fix: URL modifier + prototype resolveURL on every LoadingManager, LoaderUtils
+// resolveURL, and a load() rewrite that does not clobber resolveURL. The global
+// fetch wrap is removed (Beans). Do not edit model files.
 (function installColormapHooks() {
-  if (THREE.LoadingManager && THREE.LoadingManager.prototype && !THREE.LoadingManager.prototype.__l20vCm) {
+  const applyModifier = (mgr) => {
+    if (!mgr || typeof mgr.setURLModifier !== 'function' || mgr.__l20yMod) return;
+    const older = mgr.urlModifier;
+    mgr.setURLModifier((url) => rewriteColormap(older ? older(url) : url));
+    mgr.__l20yMod = true;
+  };
+  applyModifier(manager);
+  applyModifier(THREE.DefaultLoadingManager);
+  if (THREE.LoadingManager && THREE.LoadingManager.prototype && !THREE.LoadingManager.prototype.__l20yCm) {
     const _res = THREE.LoadingManager.prototype.resolveURL;
     THREE.LoadingManager.prototype.resolveURL = function (url) {
       const u = _res ? _res.call(this, url) : url;
       return rewriteColormap(u);
     };
-    THREE.LoadingManager.prototype.__l20vCm = true;
+    THREE.LoadingManager.prototype.__l20yCm = true;
+    // Cannot replace THREE.LoadingManager (ESM import is immutable). The prototype
+    // resolveURL hook covers every instance, including managers GLTFLoader already
+    // constructed and any created later. applyModifier also stamps the shared
+    // setURLModifier on the known managers below.
   }
   const patchLoad = (Ctor) => {
-    if (!Ctor || !Ctor.prototype || Ctor.prototype.__l20vCm) return;
+    if (!Ctor || !Ctor.prototype || Ctor.prototype.__l20yCm) return;
     const orig = Ctor.prototype.load;
     if (typeof orig !== 'function') return;
     Ctor.prototype.load = function (url, onLoad, onProgress, onError) {
@@ -70,40 +88,22 @@ if (THREE.DefaultLoadingManager && THREE.DefaultLoadingManager !== manager) {
       if (this.path) u = this.path + u;
       if (this.manager && this.manager.resolveURL) u = this.manager.resolveURL(u);
       u = rewriteColormap(u);
+      // Pass an already-absolute URL; do not clobber manager.resolveURL (l20x race).
       const savedPath = this.path;
-      const mgr = this.manager;
-      const savedRes = mgr && mgr.resolveURL;
       this.path = '';
-      if (mgr) mgr.resolveURL = (x) => x;
       try { return orig.call(this, u, onLoad, onProgress, onError); }
-      finally { this.path = savedPath; if (mgr) mgr.resolveURL = savedRes; }
+      finally { this.path = savedPath; }
     };
-    Ctor.prototype.__l20vCm = true;
+    Ctor.prototype.__l20yCm = true;
   };
   patchLoad(THREE.FileLoader);
   patchLoad(THREE.TextureLoader);
   patchLoad(THREE.ImageLoader);
   patchLoad(THREE.ImageBitmapLoader);
-  // l20x S1 (Squid l20w): picnic_lawn assist landscape High still 404'd the relative
-  // Textures/colormap.png. GLTFLoader calls LoaderUtils.resolveURL (a static helper, not
-  // the manager hook) and ImageBitmapLoader then fetch()es that string. If options.path
-  // is empty the URL stays "Textures/colormap.png" and fetch is page-relative (staging
-  // 404). Patch both so the rewrite always runs, including High-only late LOD/assist loads.
-  if (THREE.LoaderUtils && THREE.LoaderUtils.resolveURL && !THREE.LoaderUtils.__l20xCm) {
+  if (THREE.LoaderUtils && THREE.LoaderUtils.resolveURL && !THREE.LoaderUtils.__l20yCm) {
     const _ru = THREE.LoaderUtils.resolveURL.bind(THREE.LoaderUtils);
     THREE.LoaderUtils.resolveURL = function (url, path) { return rewriteColormap(_ru(url, path)); };
-    THREE.LoaderUtils.__l20xCm = true;
-  }
-  if (typeof fetch === 'function' && !globalThis.__l20xCmFetch) {
-    const _fetch = fetch.bind(globalThis);
-    globalThis.fetch = function (input, init) {
-      if (typeof input === 'string' && COLORMAP_RE.test(input)) input = rewriteColormap(input);
-      else if (input && typeof Request !== 'undefined' && input instanceof Request && COLORMAP_RE.test(input.url)) {
-        input = new Request(rewriteColormap(input.url), input);
-      }
-      return _fetch(input, init);
-    };
-    globalThis.__l20xCmFetch = true;
+    THREE.LoaderUtils.__l20yCm = true;
   }
 })();
 function loadAsyncRetry(url, tries = 3) {
