@@ -50,64 +50,133 @@ export function distToPoly(x, z, pts) {
   return best;
 }
 
-/** Paint pastel meadow colours onto the existing ground colour attribute. */
+/** Option A: albedo carries the colour. Vertex colours are multipliers
+ *  (white, except shade 0.70/0.74/0.87). An `owValley` attribute blends the valley map in.
+ */
 export function paintMeadowGround(ground, { pathPolys = [], garden, places = {} } = {}) {
   if (!ground || !ground.geometry) return;
   const geo = ground.geometry;
   const pa = geo.attributes.position, ca = geo.attributes.color, na = geo.attributes.normal;
   if (!pa || !ca) return;
   if (!ground.userData.owColorSave) ground.userData.owColorSave = new Float32Array(ca.array);
-  const sun = C(LOOK.grassSun), patch = C(LOOK.grassPatch), dry = C(LOOK.grassDry);
-  const shade = C(LOOK.grassShade), mown = C(LOOK.mown), stripe = C(LOOK.lawnStripe);
-  const valley = C(LOOK.valley), sunny = C(LOOK.sunny), moon = C(LOOK.moon);
-  const tmp = new THREE.Color(), nrm = new THREE.Vector3();
+  const nrm = new THREE.Vector3();
   const sunDir = new THREE.Vector3(0.45, 0.82, 0.35).normalize();
-  const gx = garden ? garden.x : 24, gz = garden ? garden.z : 20;
-  const hw = garden && garden.hw != null ? garden.hw : 10, hd = garden && garden.hd != null ? garden.hd : 9;
-  const sh = places.sunny_hollow, mo = places.moon_meadow;
+  const valley = new Float32Array(pa.count);
   for (let i = 0; i < pa.count; i++) {
     const x = pa.getX(i), z = pa.getZ(i);
-    tmp.copy(sun);
-    const wave = 0.5 + 0.5 * Math.sin(x * (Math.PI * 2 / 8)) * Math.cos(z * (Math.PI * 2 / 8));
-    tmp.lerp(patch, wave * 0.55);
-    const lum = 0.94 + 0.06 * Math.sin(x * 0.41 + z * 0.33);
-    tmp.multiplyScalar(lum);
+    let r = 1, g = 1, b = 1;
     if (na) {
       nrm.fromBufferAttribute(na, i);
       const nd = nrm.dot(sunDir);
-      if (nd < 0.35) tmp.lerp(shade, (0.35 - nd) / 0.7);
+      if (nd < 0.35) {
+        const k = Math.min(1, (0.35 - nd) / 0.7);
+        r = 1 + (0.70 - 1) * k;
+        g = 1 + (0.74 - 1) * k;
+        b = 1 + (0.87 - 1) * k;
+      }
     }
     const hy = Math.hypot(x, z);
-    if (hy > 22) tmp.lerp(valley, Math.min(1, (hy - 22) / 12));
-    if (sh && Math.hypot(x - sh.x, z - sh.z) < (sh.r || 16)) {
-      const k = 1 - Math.hypot(x - sh.x, z - sh.z) / (sh.r || 16);
-      tmp.lerp(sunny, k * 0.55);
-    }
-    if (mo && Math.hypot(x - mo.x, z - mo.z) < (mo.r || 18)) {
-      const k = 1 - Math.hypot(x - mo.x, z - mo.z) / (mo.r || 18);
-      tmp.lerp(moon, k * 0.7);
-    }
-    if (Math.abs(x - gx) <= hw && Math.abs(z - gz) <= hd) {
-      const stripeOn = (Math.floor((z - (gz - hd)) / 2) & 1) === 0;
-      tmp.copy(stripeOn ? stripe : mown);
-    }
-    let pd = 1e9;
-    for (const poly of pathPolys) {
-      const d = distToPoly(x, z, poly);
-      if (d < pd) pd = d;
-    }
-    if (pd < 2.2) tmp.lerp(dry, 0.15 * (1 - pd / 2.2));
-    clampCol(tmp);
-    ca.setXYZ(i, tmp.r, tmp.g, tmp.b);
+    valley[i] = hy <= 22 ? 0 : Math.min(1, (hy - 22) / 12);
+    ca.setXYZ(i, r, g, b);
   }
   ca.needsUpdate = true;
+  geo.setAttribute('owValley', new THREE.BufferAttribute(valley, 1));
 }
 
 export function restoreGround(ground) {
-  const save = ground && ground.userData && ground.userData.owColorSave;
-  if (!save || !ground.geometry || !ground.geometry.attributes.color) return;
-  ground.geometry.attributes.color.array.set(save);
-  ground.geometry.attributes.color.needsUpdate = true;
+  const ud = ground && ground.userData;
+  const save = ud && ud.owColorSave;
+  if (save && ground.geometry && ground.geometry.attributes.color) {
+    ground.geometry.attributes.color.array.set(save);
+    ground.geometry.attributes.color.needsUpdate = true;
+  }
+  restoreMeadowAlbedo(ground);
+}
+
+const BASE = import.meta.env.BASE_URL || './';
+function assetURL(rel) {
+  const base = (typeof document !== 'undefined' && document.baseURI) ? document.baseURI : BASE;
+  try { return new URL(rel, base).href; } catch (e) { return rel; }
+}
+
+const texCache = new Map();
+function loadAlbedo(name) {
+  if (texCache.has(name)) return texCache.get(name);
+  const p = new THREE.TextureLoader().loadAsync(assetURL((BASE || './') + 'textures/openworld/' + name)).then((tex) => {
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.anisotropy = 4;
+    tex.needsUpdate = true;
+    return tex;
+  }).catch((e) => { console.warn('meadow albedo failed', name, e); texCache.delete(name); return null; });
+  texCache.set(name, p);
+  return p;
+}
+
+/** Swap the campaign grass map for Squid's home+valley albedo while Open Meadow is active. */
+export async function applyMeadowAlbedo(ground, { getTier, renderer } = {}) {
+  if (!ground || !ground.material) return;
+  const low = getTier && getTier() === 'low';
+  const wide = (typeof innerWidth !== 'undefined' ? innerWidth : 400) >= 700;
+  const hiRes = !low && (wide || ((typeof devicePixelRatio !== 'undefined' ? devicePixelRatio : 1) >= 2));
+  const size = hiRes ? '1024' : '512';
+  const [home, valley] = await Promise.all([
+    loadAlbedo('meadow_albedo_home_' + size + '.png'),
+    loadAlbedo('meadow_albedo_valley_' + size + '.png'),
+  ]);
+  if (!home) return;
+  const mat = ground.material;
+  if (!ground.userData.owMatSave) {
+    ground.userData.owMatSave = {
+      map: mat.map,
+      repeat: mat.map ? mat.map.repeat.clone() : null,
+      onBeforeCompile: mat.onBeforeCompile,
+      customProgramCacheKey: mat.customProgramCacheKey,
+      color: mat.color.clone(),
+    };
+  }
+  // Existing ground UVs are world xz / 12. 1 albedo tile = 4 m → repeat 3.
+  home.repeat.set(3, 3);
+  if (valley) valley.repeat.set(3, 3);
+  if (renderer && renderer.capabilities) {
+    const a = Math.min(4, renderer.capabilities.getMaxAnisotropy ? renderer.capabilities.getMaxAnisotropy() : 4);
+    home.anisotropy = a;
+    if (valley) valley.anisotropy = a;
+  }
+  mat.map = home;
+  // Modest lift through Lambert + Neutral TM + Mint grade. Stronger green
+  // multipliers wash out before they reach #9fd49a; this is the last step
+  // that still adds chroma. README: no emissive, no bloom.
+  mat.color.setRGB(1.28, 1.58, 1.28);
+  const prev = ground.userData.owMatSave.onBeforeCompile;
+  mat.onBeforeCompile = (shader, ...rest) => {
+    if (prev) prev(shader, ...rest);
+    shader.uniforms.uValleyMap = { value: valley || home };
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', 'attribute float owValley;\nvarying float vOwValley;\n#include <common>')
+      .replace('#include <fog_vertex>', 'vOwValley = owValley;\n#include <fog_vertex>');
+    shader.fragmentShader = 'uniform sampler2D uValleyMap;\nvarying float vOwValley;\n' + shader.fragmentShader;
+    shader.fragmentShader = shader.fragmentShader.replace(
+      'vec4 sampledDiffuseColor = texture2D( map, vMapUv );',
+      'vec4 sampledDiffuseColor = mix(texture2D( map, vMapUv ), texture2D( uValleyMap, vMapUv ), clamp(vOwValley, 0.0, 1.0));'
+    );
+  };
+  mat.customProgramCacheKey = () => 'ow-meadow-albedo-v1';
+  mat.needsUpdate = true;
+}
+
+export function restoreMeadowAlbedo(ground) {
+  const save = ground && ground.userData && ground.userData.owMatSave;
+  if (!save || !ground.material) return;
+  const mat = ground.material;
+  mat.map = save.map;
+  if (save.map && save.repeat) save.map.repeat.copy(save.repeat);
+  if (save.color) mat.color.copy(save.color);
+  else mat.color.set(0xffffff);
+  mat.onBeforeCompile = save.onBeforeCompile;
+  mat.customProgramCacheKey = save.customProgramCacheKey;
+  mat.needsUpdate = true;
+  ground.userData.owMatSave = null;
 }
 
 /** 1.6 m trodden-earth ribbon with a 0.3 m edge, 20 segments, +0.03 m, polygonOffset. */
@@ -169,8 +238,8 @@ export function makePathRibbon(pts, heightAt) {
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   g.setIndex(idx);
   g.computeVertexNormals();
-  const mat = new THREE.MeshLambertMaterial({
-    vertexColors: true, side: THREE.DoubleSide,
+  const mat = new THREE.MeshBasicMaterial({
+    vertexColors: true, side: THREE.DoubleSide, toneMapped: false,
     polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
   });
   const mesh = new THREE.Mesh(g, mat);

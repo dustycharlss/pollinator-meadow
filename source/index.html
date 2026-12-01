@@ -1262,6 +1262,12 @@ html.comfort246 { background-color: #f6f6f6; }
 }
 #btns #owTalk.isClose { box-shadow: 0 0 0 3px #f6c83a; }
 body.openWorld #btns #owTalk.on, body.owTalkReady #btns #owTalk { display: flex; }
+#btns #owTalk .owTalkLb {
+  position: absolute; left: 0; right: 0; top: 100%; margin-top: 2px;
+  font: 900 10px/1 ui-rounded, system-ui, sans-serif; color: #3b2614; text-align: center;
+  pointer-events: none;
+}
+@media (orientation:landscape) and (max-height:560px) { #btns #owTalk .owTalkLb { display: none; } }
 
 /* Tray: cream #f6ead0 (not #f6f2dcf0), ink #3b2614. Opacity-only motion, no scale. */
 #owBar {
@@ -1282,11 +1288,16 @@ body.openWorld #btns #owTalk.on, body.owTalkReady #btns #owTalk { display: flex;
 }
 #owBar button:active { transform: none; opacity: 0.85; }
 #owBar button.owE {
-  width: 40px; height: 40px; min-width: 40px; border-radius: 50%;
+  width: 40px; height: 40px; min-width: 40px; min-height: 40px; box-sizing: border-box;
+  border-radius: 50%; border: 0; background: transparent;
   display: inline-flex; align-items: center; justify-content: center;
-  font-size: 16px; padding: 0;
+  font-size: 16px; padding: 3.5px; /* 33 px drawn, 40 px hit */
 }
-#owBar button.owE span { width: 33px; height: 33px; display: flex; align-items: center; justify-content: center; }
+#owBar button.owE span {
+  width: 33px; height: 33px; box-sizing: border-box;
+  display: flex; align-items: center; justify-content: center;
+  border: 2px solid #3b2614; border-radius: 50%; background: #f6ead0;
+}
 #owBar .owPhrases {
   margin-top: 6px; height: 32px; overflow-x: auto; overflow-y: hidden;
   -webkit-overflow-scrolling: touch;
@@ -1321,7 +1332,52 @@ body.openWorld #toast {
 }
 body.openWorld #toast.on { transform: translateX(-50%); }
 body.openWorld.owTalkDockB #toast.on { opacity: 0; }
+body.owTalkOpen #tipBox.on, #tipBox.owHeld.on { opacity: 0; pointer-events: none; }
 html.reduceMotion #owBar, html.reduceMotion #owTalk, html.reduceMotion #owBubble { transition: none; }
+
+/* Comfort 246: cream/gold tokens and HUD caps. Smoke must measure the full page including the DOM. */
+html.comfort246 {
+  --cream: #f6ead0;
+  --cream2: #f0e0b0;
+  --gold: #f6c83a;
+  background-color: #f6f6f6;
+}
+html.comfort246 #crewDock button { background: var(--cream); }
+html.comfort246 #crewDock button.on { background: var(--gold); }
+html.comfort246 #kidCard { background: var(--cream); border-color: var(--gold); }
+html.comfort246 #tipBox { background: var(--cream); }
+html.comfort246 #toast { background: var(--cream); }
+html.comfort246 #bJump b, html.comfort246 #bJump span { color: var(--gold) !important; }
+html.comfort246 body.openWorld #tr,
+html.comfort246 body.openWorld #tl,
+html.comfort246 body.openWorld #btns,
+html.comfort246 body.openWorld #crewDock,
+html.comfort246 body.openWorld #toast,
+html.comfort246 body.openWorld #tipBox,
+html.comfort246 body.openWorld #owBar,
+html.comfort246 body.openWorld #owTalk,
+html.comfort246 body.openWorld #owBubble,
+html.comfort246 body.openWorld .hud {
+  filter: brightness(0.96);
+}
+html.comfort246 .emoji { filter: brightness(0.96); }
+html.comfort246 body.openWorld #hint { color: #f0e0b0; }
+html.comfort246 body.openWorld #joy, html.comfort246 body.openWorld #joy i { filter: brightness(0.96); }
+
+html.comfort246 .ov .panel, html.comfort246 #menu .panel, html.comfort246 #pause .panel { background: var(--cream); }
+
+/* Critter rail: compact + scroll with a peek fade so #9/#10 stay reachable at 390×844. */
+@media (orientation: portrait) and (max-width: 500px) {
+  body.openWorld #crewDock {
+    gap: 6px; padding: 6px;
+    overflow-y: auto; overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
+    mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 16px), transparent 100%);
+    -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 16px), transparent 100%);
+  }
+  body.openWorld #crewDock button { width: 48px; height: 48px; font-size: 24px; flex: 0 0 auto; }
+}
+
 </style>
 </head>
 <body>

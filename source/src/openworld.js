@@ -6,7 +6,7 @@ import { EMOTE_COOLDOWN, EMOTE_SHOW, emoteOf } from './net/emotes.js';
 import { FAVORITE_ANIMALS, FAVORITE_PLACES } from './openworld-favorites.js';
 import { PHRASES, phraseOf } from './openworld-phrases.js';
 import { hexComfort, comfortCamFlags } from './openworld-comfort.js';
-import { paintMeadowGround, restoreGround } from './openworld-look.js';
+import { paintMeadowGround, restoreGround, applyMeadowAlbedo } from './openworld-look.js';
 import { buildOwProps } from './openworld-props.js';
 import { createTalk } from './openworld-talk.js';
 
@@ -116,10 +116,11 @@ export function createOpenWorld(ctx) {
     return buildP;
   }
 
-  function paintGround() {
+  async function paintGround() {
     const g = ctx.world && ctx.world.ground;
     if (!g || !props) return;
     paintMeadowGround(g, { pathPolys: props.pathPolys || [], garden: props.garden, places: byId });
+    await applyMeadowAlbedo(g, { getTier: () => ctx.getTier && ctx.getTier(), renderer: ctx.renderer });
   }
 
   function speak(kind, id) {
@@ -194,7 +195,7 @@ export function createOpenWorld(ctx) {
     hideCampaignExtras();
     document.body.classList.add('openWorld', 'freePlay');
     document.documentElement.classList.add('comfort246', 'openWorld');
-    paintGround();
+    await paintGround();
     talk.enter();
     const home = byId.home_meadow;
     visit(home);
@@ -264,6 +265,7 @@ export function createOpenWorld(ctx) {
     restAt: () => rest,
     root,
     closeTalk: () => talk.close(),
+    openTalk: () => talk.open(),
     holdToast: (msg, ms) => talk.holdToast(msg, ms),
   };
 }

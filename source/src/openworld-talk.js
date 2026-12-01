@@ -14,6 +14,8 @@ export function createTalk(ctx) {
   const state = {
     open: false,
     dock: 'A',
+    pendingDock: 'A',
+    pendingSince: 0,
     lastSwitch: 0,
     lastUse: 0,
     cdUntil: 0,
@@ -91,6 +93,8 @@ export function createTalk(ctx) {
       if (lb) lb.textContent = open ? 'Close' : 'Talk';
     }
     document.body.classList.toggle('owTalkOpen', open);
+    const tip = document.getElementById('tipBox');
+    if (tip) tip.classList.toggle('owHeld', open);
   }
 
   function toggle() {
@@ -168,39 +172,65 @@ export function createTalk(ctx) {
     const safe = safeInsets();
     const rLeft = railLeft();
     const landscape = innerHeight <= 560 && innerWidth > innerHeight;
-    const trayW = Math.max(160, Math.min(rLeft - 24, landscape ? rLeft - 12 - 70 : (innerWidth >= 412 ? rLeft - 24 : rLeft - 24)));
+    const trayW = Math.max(160, Math.min(420, rLeft - 24));
     bar.style.width = trayW + 'px';
+    bar.classList.toggle('owLandscape', landscape);
 
     const p = ctx.getP && ctx.getP();
     const ckz = characterZone(p);
-    let dockATop, dockAX, dockBTop, dockBX;
+    const bInt = document.getElementById('bInt');
+    const talkEl = document.getElementById('owTalk');
+    const intTop = bInt && bInt.getClientRects().length ? bInt.getBoundingClientRect().top : Infinity;
+    const talkTop = talkEl && talkEl.getClientRects().length ? talkEl.getBoundingClientRect().top : Infinity;
+    const actionTop = Math.min(intTop, talkTop);
+    let dockATop, dockAX, dockBTop, dockBX, dockA = 'A', shrink = false;
+    dockAX = 12 + safe.l;
+    dockBX = dockAX;
+    dockBTop = Math.max(70, 64 + safe.t + 6);
     if (landscape) {
       dockAX = Math.max(70, safe.l + 8);
       dockBX = dockAX;
       dockATop = 8 + safe.t;
       dockBTop = dockATop;
     } else {
-      dockAX = 12 + safe.l;
-      dockBX = dockAX;
-      const clusterTop = btns ? btns.getBoundingClientRect().top : (innerHeight - Math.max(22, safe.b) - 200);
+      // Rule 1/8: dock A sits 12+92 above the action-cluster top (Interact / Talk), 588 at 390×844.
+      const clusterTop = Number.isFinite(actionTop) && actionTop < innerHeight
+        ? actionTop
+        : (btns ? btns.getBoundingClientRect().top : (innerHeight - Math.max(22, safe.b) - 200));
       dockATop = clusterTop - 12 - TRAY_H;
-      dockBTop = Math.max(70, 64 + safe.t + 6);
     }
-    // keep tray off the species rail
     const maxRight = rLeft - 12;
     if (dockAX + trayW > maxRight) dockAX = Math.max(8, maxRight - trayW);
     if (dockBX + trayW > maxRight) dockBX = Math.max(8, maxRight - trayW);
 
     let want = 'A';
-    if (!landscape && ckz) {
-      if (ckz.bottom > dockATop - 12) want = 'B';
+    if (ckz) {
+      if (landscape) {
+        // Same CKZ keep-clear as portrait. If the character is in the top band, dock above the thumb zone.
+        const trayRect = { x: dockAX, y: dockATop, w: trayW, h: TRAY_H };
+        const hits = !(ckz.right < trayRect.x || ckz.left > trayRect.x + trayRect.w || ckz.bottom < trayRect.y || ckz.top > trayRect.y + trayRect.h);
+        if (hits || ckz.top < dockATop + TRAY_H + 8) {
+          want = 'B';
+          const thumbTop = innerHeight - Math.max(22, safe.b) - 210;
+          dockBTop = Math.max(safe.t + 8, thumbTop - 12 - TRAY_H);
+        }
+      } else if (ckz.bottom > dockATop - 12) {
+        want = 'B';
+      }
     }
     const now = performance.now();
-    if (want !== state.dock && now - state.lastSwitch > HYSTERESIS) {
+    // Real 0.5 s hysteresis: switch only when the candidate has been held for 500 ms.
+    if (want === state.dock) {
+      state.pendingDock = want;
+      state.pendingSince = now;
+    } else if (state.pendingDock !== want) {
+      state.pendingDock = want;
+      state.pendingSince = now;
+    } else if (now - state.pendingSince >= HYSTERESIS) {
       state.dock = want;
       state.lastSwitch = now;
     }
-    const useB = state.dock === 'B' && !landscape;
+    const useB = state.dock === 'B';
     const x = useB ? dockBX : dockAX;
     const y = useB ? dockBTop : dockATop;
     bar.style.left = x + 'px';
@@ -209,22 +239,22 @@ export function createTalk(ctx) {
     bar.style.transform = 'none';
     document.body.classList.toggle('owTalkDockB', !!(state.open && useB));
 
-    // Talk sits 20 px above Jump, right-aligned; #btns already includes safe insets.
     if (talk && btns) {
       talk.style.right = '0px';
       talk.style.bottom = (JUMP_H + TALK_GAP) + 'px';
     }
 
-    // cooldown dim (opacity only)
     const onCd = now / 1000 < (ctx.talkT ? ctx.talkT() : 0);
     bar.classList.toggle('owCd', onCd);
 
     if (state.open && now - state.lastUse > IDLE_CLOSE) close();
 
-    placeBubble(ckz, rLeft, safe, useB ? { x, y, w: trayW, h: TRAY_H } : null);
+    const dockRect = state.open ? { x, y, w: trayW, h: TRAY_H } : null;
+    const railRect = { x: rLeft, y: 0, w: innerWidth - rLeft, h: innerHeight };
+    placeBubble(ckz, rLeft, safe, dockRect, railRect);
   }
 
-  function placeBubble(ckz, rLeft, safe, dockB) {
+  function placeBubble(ckz, rLeft, safe, dockRect, railRect) {
     const bubble = document.getElementById('owBubble');
     if (!bubble) return;
     const now = performance.now();
@@ -244,30 +274,34 @@ export function createTalk(ctx) {
     const fy = p.floorY ?? p.y;
     const head = ctx.worldToScreen(p.x, fy + 1.8, p.z);
     if (!head) return;
-    const minX = 12 + safe.l, maxX = rLeft - 12;
-    const minY = Math.max(72, safe.t + 8);
-    let x = head.x, y = head.y - 12, beside = false, tail = true;
-    // default: above the head
-    bubble.style.transform = 'translate(-50%, -100%)';
-    // overlap dock B or CKZ? Prefer beside, left first, at head height, no tail. Never below the head.
     const brW = Math.min(200, bubble.offsetWidth || 160);
     const brH = bubble.offsetHeight || 36;
+    const minX = 12 + safe.l, maxX = rLeft - 12 - brW;
+    const minY = Math.max(72, safe.t + 8);
     const overlaps = (bx, by, w, h, r) => r && !(bx + w < r.x || bx > r.x + r.w || by + h < r.y || by > r.y + r.h);
-    const aboveRect = { x: x - brW / 2, y: y - brH, w: brW, h: brH };
-    const ckzRect = ckz ? { x: ckz.left, y: ckz.top, w: ckz.right - ckz.left, h: ckz.bottom - ckz.top } : null;
-    const dockRect = dockB;
-    if ((ckzRect && overlaps(aboveRect.x, aboveRect.y, aboveRect.w, aboveRect.h, ckzRect) && aboveRect.y + aboveRect.h > ckzRect.y + 8)
-        || (dockRect && overlaps(aboveRect.x, aboveRect.y, aboveRect.w, aboveRect.h, dockRect))) {
+    const blocked = (bx, by, w, h) => overlaps(bx, by, w, h, dockRect) || overlaps(bx, by, w, h, railRect);
+
+    // 1) Above the head first: bubble bottom at headY−64−6, which sits just off the CKZ by definition.
+    let x = head.x - brW / 2;
+    let y = (ckz ? ckz.top : head.y - 64) - 6 - brH;
+    let tail = true, beside = false;
+    x = Math.max(minX, Math.min(maxX, x));
+    y = Math.min(y, head.y - brH - 4);
+    if (y < minY || blocked(x, y, brW, brH)) {
+      // 2) Left of the head at head height, no tail, clamped off the rail.
       beside = true; tail = false;
-      x = head.x - 90;
-      y = head.y;
-      bubble.style.transform = 'translate(-100%, -50%)';
-      if (x - brW < minX) { x = head.x + 90; bubble.style.transform = 'translate(0, -50%)'; }
+      x = head.x - 90 - brW;
+      y = head.y - brH / 2;
+      x = Math.max(minX, Math.min(maxX, x));
+      y = Math.max(minY, Math.min(head.y - 4, y));
+      if (blocked(x, y, brW, brH) || x + brW > rLeft - 12) {
+        // 3) Right, still clamped to railLeft−12 and never off-screen.
+        x = Math.min(maxX, Math.max(minX, head.x + 90));
+        y = Math.max(minY, Math.min(head.y - 4, head.y - brH / 2));
+      }
     }
-    x = Math.max(minX + (beside ? 0 : brW / 2), Math.min(maxX - (beside ? 0 : brW / 2), x));
-    y = Math.max(minY, y);
-    // never below the head
-    if (y > head.y + 4) y = head.y;
+    if (y + brH > head.y + 4) y = head.y - brH;
+    bubble.style.transform = beside ? 'translate(0, 0)' : 'translate(0, 0)';
     bubble.style.left = x + 'px';
     bubble.style.top = y + 'px';
     bubble.classList.toggle('noTail', !tail);

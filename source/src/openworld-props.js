@@ -53,9 +53,10 @@ function instanced(part, count, { cast = false, receive = true, colors = false }
   return im;
 }
 
-function setItem(im, i, { x, y, z, yaw = 0, sx = 1, sy = 1, sz = 1, color }) {
+function setItem(im, i, { x, y, z, yaw = 0, rx = 0, sx = 1, sy = 1, sz = 1, color }) {
   dummy.position.set(x, y, z);
-  dummy.rotation.set(0, yaw, 0);
+  dummy.rotation.order = 'YXZ';
+  dummy.rotation.set(rx, yaw, 0);
   dummy.scale.set(sx, sy, sz);
   dummy.updateMatrix();
   im.setMatrixAt(i, dummy.matrix);
@@ -148,7 +149,7 @@ async function loadFace(name) {
 
 function addFacePlane(root, tex, x, y, z, yaw, w, h, zOff) {
   if (!tex) return null;
-  const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.05, toneMapped: true, side: THREE.FrontSide });
+  const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.05, toneMapped: false, side: THREE.FrontSide });
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
   mesh.position.set(x, y, z);
   mesh.rotation.y = yaw;
@@ -157,6 +158,56 @@ function addFacePlane(root, tex, x, y, z, yaw, w, h, zOff) {
   mesh.castShadow = false;
   root.add(mesh);
   return mesh;
+}
+
+
+/** Remap path-stone UVs from lavender/grey colormap cells onto a warm-sand swatch (#f2bf99). */
+function remapStoneUVs(geometry) {
+  const uv = geometry && geometry.getAttribute && geometry.getAttribute('uv');
+  if (!uv) return geometry;
+  const tw = 64 / 512, th = 64 / 512;
+  // Target: colormap col 5, rows 4–5 (flat+gradient of #f2bf99), close to trodden earth #e6c89c.
+  for (let i = 0; i < uv.count; i++) {
+    const u = uv.getX(i), v = uv.getY(i);
+    const col = Math.floor(u / tw), row = Math.floor(v / th);
+    if (col === 5 && (row === 4 || row === 5)) continue; // already sand
+    const lu = u - col * tw, lv = v - row * th;
+    const tRow = (row === 5 || row === 7) ? 5 : 4;
+    uv.setXY(i, 5 * tw + lu, tRow * th + lv);
+  }
+  uv.needsUpdate = true;
+  return geometry;
+}
+
+/** Distance alpha fade on near trees: smoothstep(2, 4.5, viewZ). No camera move, no pulse. */
+function attachCanopyFade(mat) {
+  if (!mat || mat.userData.owCanopy) return mat;
+  mat.userData.owCanopy = true;
+  mat.transparent = true;
+  mat.depthWrite = true;
+  mat.alphaTest = 0;
+  const prev = mat.onBeforeCompile;
+  mat.onBeforeCompile = (shader, ...rest) => {
+    if (prev) prev(shader, ...rest);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying float vViewZ;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvViewZ = -mvPosition.z;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vViewZ;')
+      .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.a *= smoothstep(2.0, 4.5, vViewZ);');
+  };
+  mat.customProgramCacheKey = () => (typeof prev === 'function' && prev.cacheKey) ? String(prev.cacheKey) + '|ow-canopy' : 'ow-canopy-fade';
+  mat.needsUpdate = true;
+  return mat;
+}
+
+/** 6 m corridor along the camera boom behind a point (yaw faces forward). */
+function inBoom(x, z, ox, oz, yaw, len = 6, halfW = 3.2) {
+  const fx = Math.sin(yaw), fz = Math.cos(yaw);
+  const dx = x - ox, dz = z - oz;
+  const behind = -(dx * fx + dz * fz);
+  const side = Math.abs(-fz * dx + fx * dz);
+  return behind >= -0.4 && behind <= len && side <= halfW;
 }
 
 function lodPair() {
@@ -229,10 +280,22 @@ export async function buildOwProps({ root, heightAt, world, getTier, places, pat
   let ti = 0;
   for (const pl of places) {
     const n = pl.id === 'training_garden' ? 2 : 4;
+    // Spawn faces Sunny Hollow; keep a 6 m tree-free corridor behind spawn and each rest stump.
+    const spawnYaw = Math.atan2(10 - 2, -46 - 2);
+    const booms = [{ x: 2, z: 2, yaw: spawnYaw }];
+    for (const rp of places) booms.push({ x: rp.x + 3.2, z: rp.z - 2.4, yaw: Math.atan2(rp.x - (rp.x + 3.2), rp.z - (rp.z - 2.4)) });
     for (let i = 0; i < n; i++) {
       const kind = TREE_KINDS[ti++ % TREE_KINDS.length];
-      const a = (i / n) * 6.283 + R() * 0.4, d = pl.r * (0.7 + R() * 0.25);
-      const x = pl.x + Math.cos(a) * d, z = pl.z + Math.sin(a) * d;
+      const a = (i / n) * 6.283 + R() * 0.4;
+      // training_garden: sit inside the fence (5.5–7 m), still consumes one R().
+      const d = pl.id === 'training_garden' ? (5.5 + R() * 1.5) : (pl.r * (0.7 + R() * 0.25));
+      let x = pl.x + Math.cos(a) * d, z = pl.z + Math.sin(a) * d;
+      if (booms.some((b) => inBoom(x, z, b.x, b.z, b.yaw))) {
+        // Step the tree sideways out of the boom; still one tree, no extra R().
+        const ox = Math.cos(a + 1.15) * (d + 2.2), oz = Math.sin(a + 1.15) * (d + 2.2);
+        x = pl.x + ox; z = pl.z + oz;
+        if (booms.some((b) => inBoom(x, z, b.x, b.z, b.yaw))) continue;
+      }
       const y = heightAt(x, z), s = 0.85 + R() * 0.4, yaw = R() * 6.28;
       jitterColor(tint.set(0xffffff), 0.08, R);
       treeItems[kind].push({ x, y, z, yaw, sx: s, sy: s, sz: s, color: tint.clone() });
@@ -243,7 +306,8 @@ export async function buildOwProps({ root, heightAt, world, getTier, places, pat
     const list = treeItems[kind];
     const hi = instanced(part('trees/' + kind), list.length, { cast: true, colors: true });
     const lo = instanced(part('trees/' + kind + '-lod1'), list.length, { cast: true, colors: true });
-    if (hi) root.add(hi); if (lo) root.add(lo);
+    if (hi) { hi.material = hi.material.clone(); attachCanopyFade(hi.material); hi.renderOrder = 1; root.add(hi); }
+    if (lo) { lo.material = lo.material.clone(); attachCanopyFade(lo.material); lo.renderOrder = 1; root.add(lo); }
     const pair = { items: list, hi, lo, cut: 25, alwaysLo: false };
     lods.push(pair);
   }
@@ -305,10 +369,14 @@ export async function buildOwProps({ root, heightAt, world, getTier, places, pat
     const x = pl.x, z = pl.z - Math.min(6, pl.r * 0.45), y = heightAt(x, z);
     // face toward the place centre (and typically the path)
     const yaw = Math.atan2(pl.x - x, pl.z - z) || 0;
-    boards.push({ x, y, z, yaw });
-    if (boardIm) setItem(boardIm, i, { x, y, z, yaw });
-    addFacePlane(root, faces[pl.id], x, y + 2.35, z, yaw, 2.5, 1.2, 0.16);
-    solidCyl(world, x, z, y, 0.15, 3.1, 'decor', false);
+    // Spec boards: home 3.2×1.6, named places 3.0×1.5. Beans panel is 2.5×1.2.
+    const isHome = pl.id === 'home_meadow';
+    const bw = isHome ? 3.2 : 3.0, bh = isHome ? 1.6 : 1.5;
+    const sx = bw / 2.5, sy = bh / 1.2;
+    boards.push({ x, y, z, yaw, sx, sy, sz: 1 });
+    if (boardIm) setItem(boardIm, i, { x, y, z, yaw, sx, sy, sz: 1 });
+    addFacePlane(root, faces[pl.id], x, y + 2.35 * sy, z, yaw, bw, bh, 0.16);
+    solidCyl(world, x, z, y, 0.15, 3.1 * sy, 'decor', false);
   });
   if (boardIm) { boardIm.count = boards.length; boardIm.instanceMatrix.needsUpdate = true; }
 
@@ -345,7 +413,9 @@ export async function buildOwProps({ root, heightAt, world, getTier, places, pat
   for (const [x, z] of cross) stonesC.push({ x, y: heightAt(x, z) - 0.06, z, yaw: x * 0.3, sx: 1, sy: 1, sz: 1 });
 
   function flushStones(list, key) {
-    const im = instanced(part(key), list.length, { cast: false, receive: true });
+    const src = part(key);
+    if (src && src.geometry) remapStoneUVs(src.geometry);
+    const im = instanced(src, list.length, { cast: false, receive: true });
     if (!im) return;
     list.forEach((it, i) => setItem(im, i, it));
     im.count = list.length; im.instanceMatrix.needsUpdate = true; root.add(im);
@@ -362,7 +432,7 @@ export async function buildOwProps({ root, heightAt, world, getTier, places, pat
   // trail face on the creek-bend path arrow
   const creekArrow = arrows[paths.findIndex(([a, b]) => a === 'sunny_hollow' && b === 'creek_bend')];
   if (creekArrow && faces.trail_creek_bend) {
-    addFacePlane(root, faces.trail_creek_bend, creekArrow.x, creekArrow.y + 1.6, creekArrow.z, creekArrow.yaw + Math.PI / 2, 2.2, 0.7, 0.12);
+    addFacePlane(root, faces.trail_creek_bend, creekArrow.x, creekArrow.y + 1.6, creekArrow.z, creekArrow.yaw + Math.PI / 2, 2.4, 0.8, 0.12);
   }
 
   // ---------- Training Garden fence + collision + gate arch ----------
@@ -372,7 +442,8 @@ export async function buildOwProps({ root, heightAt, world, getTier, places, pat
   const ring = [[-hw, -hd, hw, -hd], [hw, -hd, hw, hd], [hw, hd, -hw, hd], [-hw, hd, -hw, -hd]];
   const cornerKey = (x, z) => Math.round(x * 10) + ',' + Math.round(z * 10);
   const cornerUsed = new Set();
-  const isGateX = (x, z0, z1) => z0 === z1 && z0 < 0 && Math.abs(x - cx) < 1.7;
+  const isGateBay = (x, z0, z1) => z0 === z1 && z0 < 0 && Math.abs(x - cx) < 1.7;
+  const isGatePost = (x, z0, z1) => z0 === z1 && z0 < 0 && Math.abs(x - cx) < 1.9;
   const cornerYaw = { [cornerKey(cx - hw, cz - hd)]: 0, [cornerKey(cx + hw, cz - hd)]: Math.PI / 2, [cornerKey(cx + hw, cz + hd)]: Math.PI, [cornerKey(cx - hw, cz + hd)]: -Math.PI / 2 };
   for (const [x0, z0, x1, z1] of ring) {
     const dx = x1 - x0, dz = z1 - z0, len = Math.hypot(dx, dz), n = Math.max(2, Math.round(len / 1.15));
@@ -380,7 +451,7 @@ export async function buildOwProps({ root, heightAt, world, getTier, places, pat
     const yaw = Math.atan2(dx, dz);
     for (let i = 0; i <= n; i++) {
       const t = i / n, x = cx + x0 + dx * t, z = cz + z0 + dz * t;
-      if (isGateX(x, z0, z1)) continue;
+      if (isGatePost(x, z0, z1)) continue;
       const y = heightAt(x, z);
       const isCorner = (i === 0 || i === n) && (Math.abs(Math.abs(x - cx) - hw) < 0.05 && Math.abs(Math.abs(z - cz) - hd) < 0.05);
       if (isCorner) {
@@ -396,13 +467,15 @@ export async function buildOwProps({ root, heightAt, world, getTier, places, pat
     }
     for (let i = 0; i < n; i++) {
       const tm = (i + 0.5) / n, x = cx + x0 + dx * tm, z = cz + z0 + dz * tm;
-      if (isGateX(x, z0, z1)) continue;
-      const y = heightAt(x, z);
-      // model is 1.15 m along X, centred; scale X to the bay length
+      if (isGateBay(x, z0, z1)) continue;
+      const xS = cx + x0 + dx * (i / n), zS = cz + z0 + dz * (i / n);
+      const xE = cx + x0 + dx * ((i + 1) / n), zE = cz + z0 + dz * ((i + 1) / n);
+      const yS = heightAt(xS, zS), yE = heightAt(xE, zE);
+      const y = (yS + yE) / 2;
       const sx = bay / 1.15;
-      // yaw: model along X, path along (dx,dz). atan2(dx,dz) points local +Z along the side; we need local +X along the side.
       const syaw = Math.atan2(dx, dz) - Math.PI / 2;
-      straights.push({ x, y, z, yaw: syaw, sx, sy: 1, sz: 1 });
+      const pitch = Math.atan2(yE - yS, bay);
+      straights.push({ x, y, z, yaw: syaw, rx: pitch, sx, sy: 1, sz: 1 });
       solidBox(world, x, z, y, (1.15 * sx) * 0.5, 0.06, syaw, 0.95, 'fence');
     }
   }
@@ -424,7 +497,8 @@ export async function buildOwProps({ root, heightAt, world, getTier, places, pat
     arch.position.set(gx, gy, gz);
     arch.castShadow = true;
     root.add(arch);
-    addFacePlane(root, faces.training_garden, gx, gy + 2, gz, 0, 1.2, 0.36, 0.06);
+    addFacePlane(root, faces.training_garden, gx, gy + 2.0, gz, 0, 0.9, 0.45, 0.07);
+    addFacePlane(root, faces.training_garden, gx, gy + 2.0, gz, Math.PI, 0.9, 0.45, 0.07);
     solidCyl(world, gx - 1.75, gz, gy, 0.15, 2.3, 'fence', true);
     solidCyl(world, gx + 1.75, gz, gy, 0.15, 2.3, 'fence', true);
   }
@@ -467,18 +541,60 @@ export async function buildOwProps({ root, heightAt, world, getTier, places, pat
   lods.push({ items: wlist, hi: wiltHi, lo: wiltLo, cut: 15, alwaysLo: false });
   wiltIm = wiltHi || wiltLo;
 
-  // ---------- hero clusters (2 of each) ----------
+  // ---------- hero clusters (2 of each), merged to one mesh per landmark ----------
   for (const [pid, names] of Object.entries(HEROES)) {
     const pl = byId[pid]; if (!pl) continue;
+    const geoms = [];
+    let heroMat = null;
     for (const name of names) {
-      const items = [];
+      const src = part('flowers/' + name);
+      if (!src) continue;
+      if (!heroMat) heroMat = src.material;
       for (let k = 0; k < 2; k++) {
         const a = (names.indexOf(name) * 2 + k) * 1.3 + 0.4, d = pl.r * 0.38;
         const x = pl.x + Math.cos(a) * d, z = pl.z + Math.sin(a) * d, y = heightAt(x, z);
-        items.push({ x, y, z, yaw: a + Math.PI, sx: 1, sy: 1, sz: 1 });
+        const g = src.geometry.clone();
+        dummy.position.set(x, y, z);
+        dummy.rotation.order = 'YXZ';
+        dummy.rotation.set(0, a + Math.PI, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        g.applyMatrix4(dummy.matrix);
+        geoms.push(g);
       }
-      flushIm(items, 'flowers/' + name, true);
     }
+    if (!geoms.length || !heroMat) continue;
+    let merged = geoms[0];
+    if (geoms.length > 1) {
+      const pos = [], nrm = [], uv = [], idx = [];
+      let base = 0;
+      for (const g of geoms) {
+        const pa = g.getAttribute('position'), na = g.getAttribute('normal'), ua = g.getAttribute('uv');
+        for (let i = 0; i < pa.count; i++) {
+          pos.push(pa.getX(i), pa.getY(i), pa.getZ(i));
+          if (na) nrm.push(na.getX(i), na.getY(i), na.getZ(i));
+          if (ua) uv.push(ua.getX(i), ua.getY(i));
+        }
+        const index = g.index;
+        if (index) {
+          for (let i = 0; i < index.count; i++) idx.push(index.getX(i) + base);
+        } else {
+          for (let i = 0; i < pa.count; i++) idx.push(base + i);
+        }
+        base += pa.count;
+        g.dispose();
+      }
+      merged = new THREE.BufferGeometry();
+      merged.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      if (nrm.length) merged.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+      else merged.computeVertexNormals();
+      if (uv.length) merged.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      merged.setIndex(idx);
+    }
+    const mesh = new THREE.Mesh(merged, heroMat);
+    mesh.castShadow = true;
+    mesh.frustumCulled = false;
+    root.add(mesh);
   }
 
   // ---------- favorite plaques ----------

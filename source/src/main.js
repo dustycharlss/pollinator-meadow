@@ -865,7 +865,7 @@ function stepParked(id, dt, t) {
   p.t += dt; p.vx = p.vz = 0; p.speed = 0; p.flapping = false; p.boostT = 0; p.digT = 0;
   const fs = !p.goto && playing && !paused ? followSlot(id) : null;
   if (fs) { const L = P[cur]; let wob = Math.sin(p.t * 0.7 + id.length) * 0.9;
-    const tx = L.x - Math.sin(L.yaw) * fs.back + Math.cos(L.yaw) * (fs.side * 2.4 + wob), tz = L.z - Math.cos(L.yaw) * fs.back - Math.sin(L.yaw) * (fs.side * 2.4 + wob);
+    const spr = fs.spread || 2.4; const tx = L.x - Math.sin(L.yaw) * fs.back + Math.cos(L.yaw) * (fs.side * spr + wob), tz = L.z - Math.cos(L.yaw) * fs.back - Math.sin(L.yaw) * (fs.side * spr + wob);
     const dx = tx - p.x, dz = tz - p.z, d = Math.hypot(dx, dz), dl = Math.hypot(L.x - p.x, L.z - p.z);
     if (dl > 45) placeFollowers(true);
     else if (d > 1.2 && (dl > 3.4 || d > 3)) { const sp2 = Math.min(mv.run * (d > 10 ? 1.25 : 0.85), d * 3); const v = Math.min(d, sp2 * dt); p.x += dx / d * v; p.z += dz / d * v; p.yaw = Math.atan2(dx, dz); p.speed = sp2; }
@@ -895,7 +895,13 @@ function stepParked(id, dt, t) {
     if (sp.id === 'robin' || R.userData.skin === 'robin') wingAmp(R, p, dt, p.grounded ? 0.04 : 0.7);
   } else { const kk = Math.min(1, dt * 8); R.rotation.x += (0 - R.rotation.x) * kk; R.rotation.z += (0 - R.rotation.z) * kk; const bird = isBird(id); U.body.position.y = -(U.box ? U.box.min.y : 0) + (bird ? 0 : (p.grounded ? Math.sin(t * 1.7 + id.length) * 0.015 : 0)); if (U.birdWings) animateBirdWings(R, t, { air: !p.grounded, flapping: !p.grounded, grounded: !!p.grounded }); wingAmp(R, p, dt, p.grounded ? 0.12 : 0.8); }
   placeShadow(id, p, sp);
-  const m = marks[id]; m.visible = playing; m.position.set(p.x, p.y + sp.size * 0.9 + 2.4 + Math.sin(t * 2 + p.x) * 0.12, p.z);
+  const m = marks[id];
+  const bob = (openWorld && openWorld.active) ? 0 : Math.sin(t * 2 + p.x) * 0.12;
+  m.position.set(p.x, p.y + sp.size * 0.9 + 2.4 + bob, p.z);
+  // Hide friend emoji name-tags within 9 m of the camera (they were the edge "blobs").
+  // Skip them entirely in Open Meadow.
+  if ((openWorld && openWorld.active) || m.position.distanceTo(camera.position) < 9) m.visible = false;
+  else m.visible = playing;
 }
 
 function gather(p, sp, t, reach, dig, extra) {
@@ -1383,8 +1389,13 @@ $('tpGo').onclick = () => {
 function crewOthers() { if (!crew) return []; return crew.get().filter(id => id !== cur && P[id]); }
 function followerIds() { if (!crew || !playing || rts.on || (valleySession && classStay())) return []; return crewOthers(); }
 function classStay() { return true; }
-function followSlot(id) { const f = followerIds(), k = f.indexOf(id); return k < 0 ? null : { side: k ? 1 : -1, back: 3.2 + k * 1.6 }; }
-function placeFollowers(snap) { const L = P[cur]; if (!L) return; const F = snap ? crewOthers() : followerIds(); for (const id of F) { const k = F.indexOf(id), s = { side: k ? 1 : -1, back: 3.2 + k * 1.6 }, p = P[id]; const tx = L.x - Math.sin(L.yaw) * s.back + Math.cos(L.yaw) * s.side * 2.4, tz = L.z - Math.cos(L.yaw) * s.back - Math.sin(L.yaw) * s.side * 2.4; if (snap || Math.hypot(p.x - L.x, p.z - L.z) > 45) { p.x = tx; p.z = tz; p.y = Math.max(heightAt(tx, tz), L.y) + 0.5; p.vy = 0; p.grounded = false; p.goto = null; } } }
+function followSlot(id) {
+  const f = followerIds(), k = f.indexOf(id); if (k < 0) return null;
+  // Open Meadow: stand ≥3 m ahead or beside the player, out of the camera boom.
+  if (openWorld && openWorld.active) return { side: (k % 2 ? 1 : -1), back: -(3.4 + Math.floor(k / 2) * 0.6), spread: 3.2 };
+  return { side: k ? 1 : -1, back: 3.2 + k * 1.6, spread: 2.4 };
+}
+function placeFollowers(snap) { const L = P[cur]; if (!L) return; const F = snap ? crewOthers() : followerIds(); for (const id of F) { const k = F.indexOf(id), s = followSlot(id) || { side: k ? 1 : -1, back: 3.2 + k * 1.6, spread: 2.4 }, p = P[id]; const spr = s.spread || 2.4; const tx = L.x - Math.sin(L.yaw) * s.back + Math.cos(L.yaw) * s.side * spr, tz = L.z - Math.cos(L.yaw) * s.back - Math.sin(L.yaw) * s.side * spr; if (snap || Math.hypot(p.x - L.x, p.z - L.z) > 45) { p.x = tx; p.z = tz; p.y = Math.max(heightAt(tx, tz), L.y) + 0.5; p.vy = 0; p.grounded = false; p.goto = null; } } }
 
 let netLoadingMap = null;
 function focusGameForInput() {
@@ -2691,7 +2702,7 @@ async function boot() {
   setLoad(0.05, 'Loading creatures…'); await loadMany(NEEDED, p => setLoad(0.05 + p * 0.2));
   setLoad(0.3, 'Growing the meadow…');
   DCL.W[0] = scene.children.length; setLodLite(ADVENTURE); world = await buildWorld(scene, { quality: QUALITY, nests: nestInfo, renderer, lite: ADVENTURE, tier: look && look.tier }); resize(); DCL.W[1] = scene.children.length;
-  openWorld = createOpenWorld({ scene, heightAt, world, camera, toast: (a, b) => toast(a, b), journalUnlock, audio, getP: () => P[cur], worldToScreen: (x, y, z) => worldToScreen(x, y, z), getTier: () => look && look.tier, keep: () => {
+  openWorld = createOpenWorld({ scene, heightAt, world, camera, renderer, toast: (a, b) => toast(a, b), journalUnlock, audio, getP: () => P[cur], worldToScreen: (x, y, z) => worldToScreen(x, y, z), getTier: () => look && look.tier, keep: () => {
     const a = [];
     if (world?.ground) a.push(world.ground);
     if (world?.water) a.push(world.water);
