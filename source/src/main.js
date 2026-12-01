@@ -354,6 +354,7 @@ function dismissToast() {
   layoutTip();
 }
 function toast(msg, ms = 2400) {
+  if (openWorld && openWorld.active && openWorld.holdToast && openWorld.holdToast(msg, ms)) return;
   const t = $('toast'); const hostOnly = msg === 'Only the host can start a level';
   t.replaceChildren(); t.classList.remove('tipBox'); t.style.pointerEvents = '';
   if (hostOnly) { t.classList.add('olToastHost'); const im = document.createElement('img'); im.className = 'olToastBadge'; im.src = (import.meta.env.BASE_URL || './') + 'ui/online/host/badge-host-only.png'; im.alt = ''; t.append(im, document.createTextNode(skinText(msg))); }
@@ -610,6 +611,7 @@ function renderCritters() {
   }
 }
 function openJournal(page, tab) {
+  if (openWorld && openWorld.closeTalk) openWorld.closeTalk();
   if (shopOpen) return;
   if (tab != null) jTab = tab; if (jTab === 0 && !FEATURES.teamFoods) jTab = 1;
   if (jTab === 4) {
@@ -672,6 +674,7 @@ $('bJournal').onclick = () => playing && openJournal();
 $('jClose').onclick = closeJournal; $('jPrev').onclick = () => { jPages[jTab] = Math.max(0, jPages[jTab] - 1); renderJournal(true); }; $('jNext').onclick = () => { jPages[jTab] = Math.min(JTABS[jTab]().length - 1, jPages[jTab] + 1); renderJournal(true); };
 input.hooks.journal = () => playing && !shopOpen && ($('journal').classList.contains('on') ? closeJournal() : openJournal());
 input.hooks.esc = () => {
+  if (openWorld && openWorld.active && openWorld.talkOpen) { openWorld.closeTalk(); return; }
   const on = id => $(id).classList.contains('on');
   if (shopOpen) closeShop(); else if (on('confirm')) closeOv('confirm'); else if (on('parentGate')) closeOv('parentGate'); else if (on('credits')) closeOv('credits'); else if (on('access')) closeOv('access'); else if (on('parentInfo')) closeOv('parentInfo'); else if (on('journal')) closeJournal(); else if (on('settings')) closeOv('settings'); else if (on('how')) closeOv('how'); else if (on('credits')) closeOv('credits'); else if (on('menu')) closeMenu();
   else if (on('results')) return; else if (build && build.active) setBuild(false); else if (on('pause')) closeOv('pause'); else if (playing && !paused) openPause();
@@ -1885,6 +1888,7 @@ function startNew(len) {
 }
 function toTitle() { persist(); saveRound(); noSave = true; try { sessionStorage.removeItem('pm-auto'); } catch (e) {} location.reload(); }
 function openPause() { $('bPause').classList.remove('pulse');
+  if (openWorld && openWorld.closeTalk) openWorld.closeTalk();
   if (shopOpen) closeShop();
   if (!playing || round.over || $('pause').classList.contains('on')) return;
   $('pauseInfo').textContent = `${round.free ? '∞ Free play (no stars)' : `⏱ ${fmtT(round.left)} left`} `;
@@ -1930,7 +1934,7 @@ function enterOpenMeadow() {
     if (riders && riders[cur]) riders[cur].rotation.y = p.yaw;
   }
   if (typeof placeFollowers === 'function') placeFollowers(true);
-  if (openWorld) openWorld.enter();
+  const entered = openWorld ? openWorld.enter() : null;
   wantOpenWorld = false;
   if ($('pValley')) $('pValley').style.display = 'none';
   cam.swoop = 0; cam.zoomT = 1; cam.zoom = 1; cam.pitch = 0.35;
@@ -1939,6 +1943,7 @@ function enterOpenMeadow() {
   document.documentElement.classList.add('comfort246', 'openWorld');
   renderCrewDock();
   updateRoundHud(true);
+  return entered;
 }
 if ($('tOpen')) $('tOpen').onclick = () => enterOpenMeadow();
 
@@ -2686,7 +2691,7 @@ async function boot() {
   setLoad(0.05, 'Loading creatures…'); await loadMany(NEEDED, p => setLoad(0.05 + p * 0.2));
   setLoad(0.3, 'Growing the meadow…');
   DCL.W[0] = scene.children.length; setLodLite(ADVENTURE); world = await buildWorld(scene, { quality: QUALITY, nests: nestInfo, renderer, lite: ADVENTURE, tier: look && look.tier }); resize(); DCL.W[1] = scene.children.length;
-  openWorld = createOpenWorld({ scene, heightAt, world, camera, toast: (a, b) => toast(a, b), journalUnlock, audio, getP: () => P[cur], worldToScreen: (x, y, z) => worldToScreen(x, y, z), keep: () => {
+  openWorld = createOpenWorld({ scene, heightAt, world, camera, toast: (a, b) => toast(a, b), journalUnlock, audio, getP: () => P[cur], worldToScreen: (x, y, z) => worldToScreen(x, y, z), getTier: () => look && look.tier, keep: () => {
     const a = [];
     if (world?.ground) a.push(world.ground);
     if (world?.water) a.push(world.water);

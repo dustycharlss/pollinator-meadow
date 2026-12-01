@@ -1238,29 +1238,90 @@ html.reduceMotion #jCrit .cStamp{animation:none}
 </style>
 
 <style id="openWorldComfort">
-/* Motion comfort + Open Meadow chrome. New CSS only; does not edit ui/ files.
+/* Motion comfort + Open Meadow chrome (ow-p2 Talk SPEC). New CSS only; does not edit ui/ files.
    3D framebuffer is also clamped to 246 in the grade/clamp pass. */
 html.comfort246 { background-color: #f6f6f6; }
-#owBar { display: none; position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%);
-  z-index: 40; max-width: min(96vw, 520px); padding: 8px 10px; border-radius: 16px;
-  background: rgba(246, 242, 220, 0.94); border: 2px solid #6a8a58; box-shadow: 0 6px 18px rgba(40,50,30,.25);
-  pointer-events: auto; }
+
+/* Talk button: 52×52, 20 px above Jump, right-aligned, Beans 42/84 sprites. */
+#btns #owTalk {
+  display: none;
+  position: absolute; right: 0; bottom: 104px;
+  width: 52px; height: 52px; margin: 0; padding: 0;
+  border: 0; border-radius: 16px; background-color: transparent;
+  background-image: image-set(url(ui/openworld/btn-talk-normal.png) 1x, url(ui/openworld/btn-talk-normal@2x.png) 2x);
+  background-size: 100% 100%; background-repeat: no-repeat;
+  color: #3b2614; font: 900 10px/1.05 ui-rounded, system-ui, sans-serif;
+  cursor: pointer; z-index: 1; appearance: none;
+  box-shadow: none; text-shadow: none;
+  flex-direction: column; align-items: center; justify-content: flex-end;
+  padding-bottom: 4px;
+}
+#btns #owTalk .owTalkIc { display: none; }
+#btns #owTalk:active, #btns #owTalk.pressed {
+  background-image: image-set(url(ui/openworld/btn-talk-pressed.png) 1x, url(ui/openworld/btn-talk-pressed@2x.png) 2x);
+}
+#btns #owTalk.isClose { box-shadow: 0 0 0 3px #f6c83a; }
+body.openWorld #btns #owTalk.on, body.owTalkReady #btns #owTalk { display: flex; }
+
+/* Tray: cream #f6ead0 (not #f6f2dcf0), ink #3b2614. Opacity-only motion, no scale. */
+#owBar {
+  display: none; position: fixed; left: 12px; top: 588px; transform: none;
+  z-index: 40; width: 294px; height: 92px; box-sizing: border-box;
+  padding: 8px 10px 8px 8px; border-radius: 16px;
+  background: #f6ead0; border: 3px solid #3b2614; box-shadow: 0 3px 0 #3b2614;
+  pointer-events: auto;
+}
 #owBar.on { display: block; }
-body.inRound #owBar.on { bottom: 88px; max-width: min(94vw, 420px); }
-#owBar .owRow { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
-#owBar .owPhrases { margin-top: 6px; }
-#owBar button { appearance: none; border: 1.5px solid #5a7a4a; background: #f0ebd4; color: #2a3a24;
-  border-radius: 999px; padding: 4px 7px; font: 700 11px ui-rounded, system-ui, sans-serif; cursor: pointer; }
-#owBar button.owE { width: 32px; height: 32px; padding: 0; font-size: 16px; }
-#owBar button:active { transform: scale(0.96); }
-#owBubble { position: fixed; z-index: 41; transform: translate(-50%, -120%);
-  background: #f6f0dc; color: #2a3a24; border: 2px solid #5a7a4a; border-radius: 14px;
-  padding: 6px 10px; font: 700 14px ui-rounded, system-ui, sans-serif; pointer-events: none;
-  max-width: 70vw; text-align: center; }
+#owBar .owRow { display: flex; flex-wrap: nowrap; gap: 2px; align-items: center; }
+#owBar .owEmotes { height: 40px; }
+#owBar button {
+  appearance: none; border: 2px solid #3b2614; background: #f6ead0; color: #3b2614;
+  border-radius: 999px; padding: 0; font: 800 11px/1 ui-rounded, system-ui, sans-serif;
+  cursor: pointer; filter: brightness(0.96);
+  transition: opacity 120ms linear;
+}
+#owBar button:active { transform: none; opacity: 0.85; }
+#owBar button.owE {
+  width: 40px; height: 40px; min-width: 40px; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 16px; padding: 0;
+}
+#owBar button.owE span { width: 33px; height: 33px; display: flex; align-items: center; justify-content: center; }
+#owBar .owPhrases {
+  margin-top: 6px; height: 32px; overflow-x: auto; overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 28px), transparent 100%);
+  -webkit-mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 28px), transparent 100%);
+}
+#owBar .owPhrasesIn { display: flex; flex-wrap: nowrap; gap: 6px; height: 32px; align-items: center; width: max-content; padding-right: 28px; }
+#owBar button.owP { height: 32px; padding: 0 10px; white-space: nowrap; font: 800 12px/32px ui-rounded, system-ui, sans-serif; }
+#owBar.owCd button { opacity: 0.55; }
+#owBubble {
+  position: fixed; z-index: 41; transform: translate(-50%, -100%);
+  background: #f6ead0; color: #3b2614; border: 2.5px solid #3b2614; border-radius: 14px;
+  padding: 6px 10px; font: 800 14px/1.2 ui-rounded, system-ui, sans-serif;
+  pointer-events: none; max-width: 200px; text-align: center;
+  filter: brightness(0.96);
+  transition: opacity 200ms linear;
+}
+#owBubble .owTail {
+  position: absolute; left: 50%; bottom: -7px; width: 12px; height: 12px;
+  background: #f6ead0; border-right: 2.5px solid #3b2614; border-bottom: 2.5px solid #3b2614;
+  transform: translateX(-50%) rotate(45deg);
+}
+#owBubble.noTail .owTail { display: none; }
 body.openWorld #packBtn, body.openWorld #bHubMap, body.openWorld #hubTools { display: none !important; }
 body.openWorld #dewChip, body.openWorld #nestBar, body.openWorld #shopChip { display: none !important; }
-body.openWorld .adv #pValley { } /* hidden in JS when open world is on */
-html.reduceMotion #owBar button { transition: none; }
+body.openWorld #toast {
+  top: calc(max(8px, env(safe-area-inset-top)) + 8px);
+  transform: translateX(-50%);
+  max-width: min(80vw, 330px);
+  font: 800 14px/1.25 ui-rounded, system-ui, sans-serif;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+body.openWorld #toast.on { transform: translateX(-50%); }
+body.openWorld.owTalkDockB #toast.on { opacity: 0; }
+html.reduceMotion #owBar, html.reduceMotion #owTalk, html.reduceMotion #owBubble { transition: none; }
 </style>
 </head>
 <body>
