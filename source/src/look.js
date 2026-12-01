@@ -199,6 +199,17 @@ export function createLook({ renderer, scene, camera, hemi, sun, isMobile, getPl
   let patchLook = null, Pnow = B, masterLetter = null, lerpFromP = null, lerpToP = null, lerpU = 1, lastTuneT = 0;
   const fills = [];
   const tc = new THREE.Color(), dirB = SUN_B.clone(), dirO = new THREE.Vector3(), LT = C(B.quality.low.bakeGrade.lightTint), ST = C(B.quality.low.bakeGrade.skyTint), HZ = C(B.grade.hazeColor);
+  let bakeOver = null;
+  function currentBake() {
+    const base = (Pnow && Pnow.quality && Pnow.quality.low && Pnow.quality.low.bakeGrade) || B.quality.low.bakeGrade;
+    return bakeOver ? { ...base, ...bakeOver } : base;
+  }
+  function setBakeGradeOverride(o) {
+    bakeOver = o || null;
+    const bake = currentBake();
+    if (bake.lightTint) LT.set(bake.lightTint);
+    if (bake.skyTint) ST.set(bake.skyTint);
+  }
   const snapLs = new THREE.Vector3(), snapUp = new THREE.Vector3(0, 1, 0), snapUpT = new THREE.Vector3(), snapZero = new THREE.Vector3(), snapRot = new THREE.Matrix4(), snapRotInv = new THREE.Matrix4();
   const cHS = C(B.hemi.sky), cHG = C(B.hemi.ground), cSun = C(B.sun.color), cFog = C(B.fog.color);
   const qBucket = () => QMAP[tierName] || 'medium';
@@ -246,7 +257,7 @@ export function createLook({ renderer, scene, camera, hemi, sun, isMobile, getPl
     skyU.sunC.value.set(P.sun.color); skyU.hazeC.value.set(P.grade.hazeColor);
     const sg = P.skyGlow || B.skyGlow;
     skyU.glowWide.value = sg.wide; skyU.glowCore.value = sg.core; skyU.glowWidePow.value = sg.widePower; skyU.glowCorePow.value = sg.corePower;
-    const bake = (P.quality && P.quality.low && P.quality.low.bakeGrade) || B.quality.low.bakeGrade;
+    const bake = currentBake();
     LT.set(bake.lightTint); ST.set(bake.skyTint); HZ.set(P.grade.hazeColor);
     applyLookBloom();
     applyLookGrade();
@@ -317,7 +328,7 @@ export function createLook({ renderer, scene, camera, hemi, sun, isMobile, getPl
     const fogFar = (tierName === 'low' && P.quality && P.quality.low && P.quality.low.fogFar) ? P.quality.low.fogFar : (owned && P.fog && P.fog.far) ? P.fog.far : L.fogFar;
     const fogNear = owned && P.fog ? P.fog.near : B.fog.near;
     scene.fog.color.lerp(cFog, k); scene.fog.near = lerp(scene.fog.near, fogNear, k); scene.fog.far = lerp(scene.fog.far, fogFar, k);
-    if (L.bake && !owned) { sun.color.lerp(tc.copy(sun.color).multiply(LT), k); hemi.color.lerp(tc.copy(hemi.color).multiply(LT), k); hemi.groundColor.lerp(tc.copy(hemi.groundColor).multiply(LT), k); scene.fog.color.lerp(HZ, ((P.quality && P.quality.low && P.quality.low.bakeGrade && P.quality.low.bakeGrade.hazeMix) || B.quality.low.bakeGrade.hazeMix) * k); }
+    if (L.bake && !owned) { sun.color.lerp(tc.copy(sun.color).multiply(LT), k); hemi.color.lerp(tc.copy(hemi.color).multiply(LT), k); hemi.groundColor.lerp(tc.copy(hemi.groundColor).multiply(LT), k); scene.fog.color.lerp(HZ, currentBake().hazeMix * k); }
     // sun: a look target snaps to its elevation/azimuth (L23 is 24°) in WORLD space.
     // Do not use sun.position.normalize() (that's the world point, ~57° from the origin on Act 3 maps).
     // Unowned day still eases toward preset B. Direction never follows the camera yaw.
@@ -350,7 +361,7 @@ export function createLook({ renderer, scene, camera, hemi, sun, isMobile, getPl
     skyU.sunDir.value.copy(dirO); skyU.sunC.value.copy(sun.color);
     skyU.night.value = owned ? 0 : Math.min(1, Math.max(n, md)); // look-target skies already encode night/dusk
     skyU.grey.value = owned ? 0 : Math.max(grey, mist * 0.8);
-    skyU.tint.value.set(1, 1, 1).lerp(ST, L.bake ? 1 : 0); skyU.haze.value = L.bake ? ((P.quality && P.quality.low && P.quality.low.bakeGrade && P.quality.low.bakeGrade.hazeMix) || B.quality.low.bakeGrade.hazeMix) : (owned ? (P.grade.haze || 0) : 0);
+    skyU.tint.value.set(1, 1, 1).lerp(ST, L.bake ? 1 : 0); skyU.haze.value = L.bake ? currentBake().hazeMix : (owned ? (P.grade.haze || 0) : 0);
     sky.position.copy(camera.position);
     for (const f of fills) {
       f.light.intensity = fillIntensity(f.spec, masterLetter);
@@ -396,6 +407,6 @@ export function createLook({ renderer, scene, camera, hemi, sun, isMobile, getPl
     const r = renderer.info.render;
     return { draws: r.calls, tris: r.triangles, points: r.points, lines: r.lines, post: !!composer, bloom: !!(bloomPass && bloomPass.enabled), look: tierName, maxRgb: comfortMaxRgb };
   }
-  return { perf, tune, render, frame, start, resize, styleScene, status, setPatch, setMaster, disablePost, setComfort, budget, sky, motes, sunDir: () => dirO.clone(), get tier() { return tierName; }, get look() { return L; }, get patch() { return patchLook && patchLook.recipeKey; }, get comfortBloom() { return comfortBloom; } };
+  return { perf, tune, render, frame, start, resize, styleScene, status, setPatch, setMaster, setBakeGradeOverride, disablePost, setComfort, budget, sky, motes, sunDir: () => dirO.clone(), get tier() { return tierName; }, get look() { return L; }, get patch() { return patchLook && patchLook.recipeKey; }, get comfortBloom() { return comfortBloom; } };
 
 }

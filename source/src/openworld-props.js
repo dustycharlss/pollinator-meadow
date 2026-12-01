@@ -53,10 +53,10 @@ function instanced(part, count, { cast = false, receive = true, colors = false }
   return im;
 }
 
-function setItem(im, i, { x, y, z, yaw = 0, rx = 0, sx = 1, sy = 1, sz = 1, color }) {
+function setItem(im, i, { x, y, z, yaw = 0, rz = 0, sx = 1, sy = 1, sz = 1, color }) {
   dummy.position.set(x, y, z);
   dummy.rotation.order = 'YXZ';
-  dummy.rotation.set(rx, yaw, 0);
+  dummy.rotation.set(0, yaw, rz);
   dummy.scale.set(sx, sy, sz);
   dummy.updateMatrix();
   im.setMatrixAt(i, dummy.matrix);
@@ -161,19 +161,18 @@ function addFacePlane(root, tex, x, y, z, yaw, w, h, zOff) {
 }
 
 
-/** Remap path-stone UVs from lavender/grey colormap cells onto a warm-sand swatch (#f2bf99). */
+/** Remap path-stone UVs onto colormap col 6, row 4 (#faddba…), leaving the pack sand row alone. */
 function remapStoneUVs(geometry) {
   const uv = geometry && geometry.getAttribute && geometry.getAttribute('uv');
   if (!uv) return geometry;
   const tw = 64 / 512, th = 64 / 512;
-  // Target: colormap col 5, rows 4–5 (flat+gradient of #f2bf99), close to trodden earth #e6c89c.
   for (let i = 0; i < uv.count; i++) {
     const u = uv.getX(i), v = uv.getY(i);
     const col = Math.floor(u / tw), row = Math.floor(v / th);
-    if (col === 5 && (row === 4 || row === 5)) continue; // already sand
+    // Pack sand (col 2, rows 6–7, #efbf92) and the target cell stay put.
+    if ((col === 2 && (row === 6 || row === 7)) || (col === 6 && (row === 4 || row === 5))) continue;
     const lu = u - col * tw, lv = v - row * th;
-    const tRow = (row === 5 || row === 7) ? 5 : 4;
-    uv.setXY(i, 5 * tw + lu, tRow * th + lv);
+    uv.setXY(i, 6 * tw + lu, 4 * th + lv);
   }
   uv.needsUpdate = true;
   return geometry;
@@ -331,7 +330,7 @@ export async function buildOwProps({ root, heightAt, world, getTier, places, pat
     const px = x + (dx / dl) * 0.9, pz = z + (dz / dl) * 0.9, py = heightAt(px, pz);
     const yaw = Math.atan2(-dx, -dz);
     if (restPlaques) setItem(restPlaques, i, { x: px, y: py, z: pz, yaw });
-    addFacePlane(root, faces.rest_stump, px, py + 0.9, pz, yaw, 0.68, 0.43, 0.12);
+    addFacePlane(root, faces.rest_stump, px, py + 0.9, pz, yaw, 0.68, 0.34, 0.12);
     solidCyl(world, px, pz, py, 0.1, 1.2, 'decor', false);
     if (ringPart) {
       const mat = ringPart.material.clone();
@@ -367,11 +366,13 @@ export async function buildOwProps({ root, heightAt, world, getTier, places, pat
   if (boardIm) root.add(boardIm);
   places.forEach((pl, i) => {
     const x = pl.x, z = pl.z - Math.min(6, pl.r * 0.45), y = heightAt(x, z);
-    // face toward the place centre (and typically the path)
-    const yaw = Math.atan2(pl.x - x, pl.z - z) || 0;
-    // Spec boards: home 3.2×1.6, named places 3.0×1.5. Beans panel is 2.5×1.2.
+    // face toward the place centre (and typically the path). Training Garden
+    // stands just behind the gate, so flip it 180° so arrivals see the face.
+    let yaw = Math.atan2(pl.x - x, pl.z - z) || 0;
+    if (pl.id === 'training_garden') yaw += Math.PI;
+    // Home name was ~8.5 css px at spawn (spec ≥ 12) → scale board by 12/8.5.
     const isHome = pl.id === 'home_meadow';
-    const bw = isHome ? 3.2 : 3.0, bh = isHome ? 1.6 : 1.5;
+    const bw = isHome ? 4.52 : 3.0, bh = isHome ? 2.26 : 1.5;
     const sx = bw / 2.5, sy = bh / 1.2;
     boards.push({ x, y, z, yaw, sx, sy, sz: 1 });
     if (boardIm) setItem(boardIm, i, { x, y, z, yaw, sx, sy, sz: 1 });
@@ -417,8 +418,12 @@ export async function buildOwProps({ root, heightAt, world, getTier, places, pat
     if (src && src.geometry) remapStoneUVs(src.geometry);
     const im = instanced(src, list.length, { cast: false, receive: true });
     if (!im) return;
+    im.material = im.material.clone();
+    im.material.color.setRGB(1.0, 1.12, 0.92);
     list.forEach((it, i) => setItem(im, i, it));
-    im.count = list.length; im.instanceMatrix.needsUpdate = true; root.add(im);
+    im.count = list.length; im.instanceMatrix.needsUpdate = true;
+    if (im.instanceColor) im.instanceColor.needsUpdate = true;
+    root.add(im);
   }
   flushStones(stonesA, 'path/path-stone-a');
   flushStones(stonesB, 'path/path-stone-b');
@@ -432,7 +437,7 @@ export async function buildOwProps({ root, heightAt, world, getTier, places, pat
   // trail face on the creek-bend path arrow
   const creekArrow = arrows[paths.findIndex(([a, b]) => a === 'sunny_hollow' && b === 'creek_bend')];
   if (creekArrow && faces.trail_creek_bend) {
-    addFacePlane(root, faces.trail_creek_bend, creekArrow.x, creekArrow.y + 1.6, creekArrow.z, creekArrow.yaw + Math.PI / 2, 2.4, 0.8, 0.12);
+    addFacePlane(root, faces.trail_creek_bend, creekArrow.x, creekArrow.y + 1.6, creekArrow.z, creekArrow.yaw + Math.PI / 2, 2.4, 1.2, 0.12);
   }
 
   // ---------- Training Garden fence + collision + gate arch ----------
@@ -471,11 +476,11 @@ export async function buildOwProps({ root, heightAt, world, getTier, places, pat
       const xS = cx + x0 + dx * (i / n), zS = cz + z0 + dz * (i / n);
       const xE = cx + x0 + dx * ((i + 1) / n), zE = cz + z0 + dz * ((i + 1) / n);
       const yS = heightAt(xS, zS), yE = heightAt(xE, zE);
+      const dy = yE - yS;
       const y = (yS + yE) / 2;
-      const sx = bay / 1.15;
+      const sx = Math.hypot(bay, dy) / 1.15;
       const syaw = Math.atan2(dx, dz) - Math.PI / 2;
-      const pitch = Math.atan2(yE - yS, bay);
-      straights.push({ x, y, z, yaw: syaw, rx: pitch, sx, sy: 1, sz: 1 });
+      straights.push({ x, y, z, yaw: syaw, rz: Math.atan2(dy, bay), sx, sy: 1, sz: 1 });
       solidBox(world, x, z, y, (1.15 * sx) * 0.5, 0.06, syaw, 0.95, 'fence');
     }
   }
@@ -591,9 +596,9 @@ export async function buildOwProps({ root, heightAt, world, getTier, places, pat
       if (uv.length) merged.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
       merged.setIndex(idx);
     }
+    merged.computeBoundingSphere();
     const mesh = new THREE.Mesh(merged, heroMat);
     mesh.castShadow = true;
-    mesh.frustumCulled = false;
     root.add(mesh);
   }
 
@@ -604,14 +609,14 @@ export async function buildOwProps({ root, heightAt, world, getTier, places, pat
     const x = at.x + 5.5, z = at.z + 4.2, y = heightAt(x, z);
     const yaw = Math.atan2(at.x - x, at.z - z);
     favs.push({ x, y, z, yaw });
-    addFacePlane(root, faces.favorite_place, x, y + 0.9, z, yaw, 0.68, 0.43, 0.12);
+    addFacePlane(root, faces.favorite_place, x, y + 0.9, z, yaw, 0.68, 0.34, 0.12);
     solidCyl(world, x, z, y, 0.1, 1.2, 'decor', false);
   }
   // friends plaque at home
   {
     const x = 6, z = 6, y = heightAt(x, z), yaw = Math.atan2(-6, -6);
     favs.push({ x, y, z, yaw });
-    addFacePlane(root, faces.favorite_place, x, y + 0.9, z, yaw, 0.68, 0.43, 0.12);
+    addFacePlane(root, faces.favorite_place, x, y + 0.9, z, yaw, 0.68, 0.34, 0.12);
     solidCyl(world, x, z, y, 0.1, 1.2, 'decor', false);
   }
   const favIm = instanced(part('signs/sign-plaque'), favs.length, { cast: true });

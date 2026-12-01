@@ -50,30 +50,50 @@ export function distToPoly(x, z, pts) {
   return best;
 }
 
-/** Option A: albedo carries the colour. Vertex colours are multipliers
- *  (white, except shade 0.70/0.74/0.87). An `owValley` attribute blends the valley map in.
+/** Option A / v2: albedo carries the colour. Vertex colours are multipliers
+ *  (white, except shade 0.511/0.535/0.761). An `owValley` attribute blends the valley map in.
  */
-export function paintMeadowGround(ground, { pathPolys = [], garden, places = {} } = {}) {
+export function paintMeadowGround(ground, { pathPolys = [], garden, places = {}, heightAt } = {}) {
   if (!ground || !ground.geometry) return;
   const geo = ground.geometry;
   const pa = geo.attributes.position, ca = geo.attributes.color, na = geo.attributes.normal;
   if (!pa || !ca) return;
   if (!ground.userData.owColorSave) ground.userData.owColorSave = new Float32Array(ca.array);
+  ground.userData.terrain = true;
   const nrm = new THREE.Vector3();
   const sunDir = new THREE.Vector3(0.45, 0.82, 0.35).normalize();
   const valley = new Float32Array(pa.count);
+  const ys = new Float32Array(pa.count);
+  for (let i = 0; i < pa.count; i++) ys[i] = pa.getY(i);
+  // Neighbour dip: the meadow plane is a regular grid, so i±1 / i±(cols) are adjacent verts.
+  const verts = Math.round(Math.sqrt(pa.count));
+  const cols = verts;
   for (let i = 0; i < pa.count; i++) {
     const x = pa.getX(i), z = pa.getZ(i);
     let r = 1, g = 1, b = 1;
+    let shadeK = 0;
     if (na) {
       nrm.fromBufferAttribute(na, i);
       const nd = nrm.dot(sunDir);
-      if (nd < 0.35) {
-        const k = Math.min(1, (0.35 - nd) / 0.7);
-        r = 1 + (0.70 - 1) * k;
-        g = 1 + (0.74 - 1) * k;
-        b = 1 + (0.87 - 1) * k;
-      }
+      // Flat-up nd is ~0.82. The old 0.35 cutoff never fired on this gentle meadow.
+      if (nd < 0.70) shadeK = Math.max(shadeK, Math.min(1, (0.70 - nd) / 0.45));
+    }
+    const row = Math.floor(i / cols), col = i - row * cols;
+    let neigh = 0, nSum = 0;
+    const addN = (j) => { if (j >= 0 && j < pa.count) { nSum += ys[j]; neigh++; } };
+    addN(i - 1); addN(i + 1); addN(i - cols); addN(i + cols);
+    if (heightAt) {
+      nSum += heightAt(x + 3, z) + heightAt(x - 3, z) + heightAt(x, z + 3) + heightAt(x, z - 3);
+      neigh += 4;
+    }
+    if (neigh) {
+      const dip = (nSum / neigh) - ys[i];
+      if (dip > 0.10) shadeK = Math.max(shadeK, Math.min(1, (dip - 0.10) / 0.35));
+    }
+    if (shadeK > 0) {
+      r = 1 + (0.511 - 1) * shadeK;
+      g = 1 + (0.535 - 1) * shadeK;
+      b = 1 + (0.761 - 1) * shadeK;
     }
     const hy = Math.hypot(x, z);
     valley[i] = hy <= 22 ? 0 : Math.min(1, (hy - 22) / 12);
@@ -144,13 +164,21 @@ export async function applyMeadowAlbedo(ground, { getTier, renderer } = {}) {
     if (valley) valley.anisotropy = a;
   }
   mat.map = home;
-  // Modest lift through Lambert + Neutral TM + Mint grade. Stronger green
-  // multipliers wash out before they reach #9fd49a; this is the last step
-  // that still adds chroma. README: no emissive, no bloom.
-  mat.color.setRGB(1.28, 1.58, 1.28);
+  // v2 approach: exempt from presetB pastelize, same v1 albedo PNGs, no emissive.
+  // Squid's lab triple (1.686, 2.285, 1.964) overshoots on this High pipeline
+  // (grade + 1024 map + slightly hotter sun/hemi) and undershoots on Low even
+  // with the Open Meadow bake tint #e8f8e0 / haze 0.06. Per-tier colours were
+  // solved on the Squid ground mask at 390x844 dpr 2 so lit lands on #9fd49a.
+  ground.userData.terrain = true;
+  if (low) mat.color.setRGB(2.192, 2.602, 2.224);
+  else mat.color.setRGB(2.153, 1.983, 2.089);
   const prev = ground.userData.owMatSave.onBeforeCompile;
   mat.onBeforeCompile = (shader, ...rest) => {
     if (prev) prev(shader, ...rest);
+    shader.fragmentShader = shader.fragmentShader.replace(
+      /\{ vec3 c = diffuseColor\.rgb;[\s\S]*?diffuseColor\.rgb = clamp\(c, 0\.0, 1\.0\); \}/,
+      ''
+    );
     shader.uniforms.uValleyMap = { value: valley || home };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', 'attribute float owValley;\nvarying float vOwValley;\n#include <common>')
@@ -161,7 +189,7 @@ export async function applyMeadowAlbedo(ground, { getTier, renderer } = {}) {
       'vec4 sampledDiffuseColor = mix(texture2D( map, vMapUv ), texture2D( uValleyMap, vMapUv ), clamp(vOwValley, 0.0, 1.0));'
     );
   };
-  mat.customProgramCacheKey = () => 'ow-meadow-albedo-v1';
+  mat.customProgramCacheKey = () => 'ow-meadow-albedo-v2';
   mat.needsUpdate = true;
 }
 

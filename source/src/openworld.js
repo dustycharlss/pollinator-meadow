@@ -119,7 +119,7 @@ export function createOpenWorld(ctx) {
   async function paintGround() {
     const g = ctx.world && ctx.world.ground;
     if (!g || !props) return;
-    paintMeadowGround(g, { pathPolys: props.pathPolys || [], garden: props.garden, places: byId });
+    paintMeadowGround(g, { pathPolys: props.pathPolys || [], garden: props.garden, places: byId, heightAt });
     await applyMeadowAlbedo(g, { getTier: () => ctx.getTier && ctx.getTier(), renderer: ctx.renderer });
   }
 
@@ -195,6 +195,9 @@ export function createOpenWorld(ctx) {
     hideCampaignExtras();
     document.body.classList.add('openWorld', 'freePlay');
     document.documentElement.classList.add('comfort246', 'openWorld');
+    if (ctx.look && ctx.look.setBakeGradeOverride && ctx.getTier && ctx.getTier() === 'low') {
+      ctx.look.setBakeGradeOverride({ lightTint: '#e8f8e0', hazeMix: 0.06 });
+    }
     await paintGround();
     talk.enter();
     const home = byId.home_meadow;
@@ -208,6 +211,7 @@ export function createOpenWorld(ctx) {
     root.visible = false;
     showCampaignExtras();
     restoreGround(ctx.world && ctx.world.ground);
+    try { ctx.look && ctx.look.setBakeGradeOverride && ctx.look.setBakeGradeOverride(null); } catch (e) {}
     document.body.classList.remove('openWorld');
     document.documentElement.classList.remove('openWorld');
     talk.leave();

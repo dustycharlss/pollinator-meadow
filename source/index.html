@@ -1279,7 +1279,14 @@ body.openWorld #btns #owTalk.on, body.owTalkReady #btns #owTalk { display: flex;
 }
 #owBar.on { display: block; }
 #owBar .owRow { display: flex; flex-wrap: nowrap; gap: 2px; align-items: center; }
-#owBar .owEmotes { height: 40px; }
+#owBar .owEmotes {
+  height: 40px; overflow-x: auto; overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  flex-wrap: nowrap;
+  mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 28px), transparent 100%);
+  -webkit-mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 28px), transparent 100%);
+  padding-right: 28px;
+}
 #owBar button {
   appearance: none; border: 2px solid #3b2614; background: #f6ead0; color: #3b2614;
   border-radius: 999px; padding: 0; font: 800 11px/1 ui-rounded, system-ui, sans-serif;
@@ -1357,16 +1364,25 @@ html.comfort246 body.openWorld #tipBox,
 html.comfort246 body.openWorld #owBar,
 html.comfort246 body.openWorld #owTalk,
 html.comfort246 body.openWorld #owBubble,
+html.comfort246 body.openWorld #pipCard,
 html.comfort246 body.openWorld .hud {
   filter: brightness(0.96);
 }
 html.comfort246 .emoji { filter: brightness(0.96); }
 html.comfort246 body.openWorld #hint { color: #f0e0b0; }
+html.comfort246 #pipCard, html.comfort246 #pipCard > div {
+  background: #f6ead0 !important;
+}
+html.comfort246 #pipCard #pipSkip, html.comfort246 #pipCard button[id="pipSkip"] { background: #f6c83a !important; }
+html.comfort246 #pipCard { filter: brightness(0.96); }
+body.owTalkOpen #pipCard { opacity: 0; pointer-events: none; }
+
 html.comfort246 body.openWorld #joy, html.comfort246 body.openWorld #joy i { filter: brightness(0.96); }
 
 html.comfort246 .ov .panel, html.comfort246 #menu .panel, html.comfort246 #pause .panel { background: var(--cream); }
 
 /* Critter rail: compact + scroll with a peek fade so #9/#10 stay reachable at 390×844. */
+body.openWorld #crewDock button { flex: none; }
 @media (orientation: portrait) and (max-width: 500px) {
   body.openWorld #crewDock {
     gap: 6px; padding: 6px;

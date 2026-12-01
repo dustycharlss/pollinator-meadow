@@ -865,7 +865,16 @@ function stepParked(id, dt, t) {
   p.t += dt; p.vx = p.vz = 0; p.speed = 0; p.flapping = false; p.boostT = 0; p.digT = 0;
   const fs = !p.goto && playing && !paused ? followSlot(id) : null;
   if (fs) { const L = P[cur]; let wob = Math.sin(p.t * 0.7 + id.length) * 0.9;
-    const spr = fs.spread || 2.4; const tx = L.x - Math.sin(L.yaw) * fs.back + Math.cos(L.yaw) * (fs.side * spr + wob), tz = L.z - Math.cos(L.yaw) * fs.back - Math.sin(L.yaw) * (fs.side * spr + wob);
+    let tx, tz;
+    if (openWorld && openWorld.active) {
+      const at = owFollowXZ(L, Math.max(0, followerIds().indexOf(id)));
+      const cam = camera.position, dxw = L.x - cam.x, dzw = L.z - cam.z, ln = Math.hypot(dxw, dzw) || 1;
+      tx = at.tx + (-dzw / ln) * wob * 0.35; tz = at.tz + (dxw / ln) * wob * 0.35;
+    } else {
+      const spr = fs.spread || 2.4;
+      tx = L.x - Math.sin(L.yaw) * fs.back + Math.cos(L.yaw) * (fs.side * spr + wob);
+      tz = L.z - Math.cos(L.yaw) * fs.back - Math.sin(L.yaw) * (fs.side * spr + wob);
+    }
     const dx = tx - p.x, dz = tz - p.z, d = Math.hypot(dx, dz), dl = Math.hypot(L.x - p.x, L.z - p.z);
     if (dl > 45) placeFollowers(true);
     else if (d > 1.2 && (dl > 3.4 || d > 3)) { const sp2 = Math.min(mv.run * (d > 10 ? 1.25 : 0.85), d * 3); const v = Math.min(d, sp2 * dt); p.x += dx / d * v; p.z += dz / d * v; p.yaw = Math.atan2(dx, dz); p.speed = sp2; }
@@ -1391,11 +1400,57 @@ function followerIds() { if (!crew || !playing || rts.on || (valleySession && cl
 function classStay() { return true; }
 function followSlot(id) {
   const f = followerIds(), k = f.indexOf(id); if (k < 0) return null;
-  // Open Meadow: stand ≥3 m ahead or beside the player, out of the camera boom.
-  if (openWorld && openWorld.active) return { side: (k % 2 ? 1 : -1), back: -(3.4 + Math.floor(k / 2) * 0.6), spread: 3.2 };
+  if (openWorld && openWorld.active) return { side: (k % 2 ? 1 : -1), back: 1.2 + Math.floor(k / 2) * 0.6, spread: 4.8, ow: true };
   return { side: k ? 1 : -1, back: 3.2 + k * 1.6, spread: 2.4 };
 }
-function placeFollowers(snap) { const L = P[cur]; if (!L) return; const F = snap ? crewOthers() : followerIds(); for (const id of F) { const k = F.indexOf(id), s = followSlot(id) || { side: k ? 1 : -1, back: 3.2 + k * 1.6, spread: 2.4 }, p = P[id]; const spr = s.spread || 2.4; const tx = L.x - Math.sin(L.yaw) * s.back + Math.cos(L.yaw) * s.side * spr, tz = L.z - Math.cos(L.yaw) * s.back - Math.sin(L.yaw) * s.side * spr; if (snap || Math.hypot(p.x - L.x, p.z - L.z) > 45) { p.x = tx; p.z = tz; p.y = Math.max(heightAt(tx, tz), L.y) + 0.5; p.vy = 0; p.grounded = false; p.goto = null; } } }
+function owFollowXZ(L, k) {
+  // Camera-relative: stand beside the player, past them off the boom line, ≥5 m from the camera.
+  const cam = camera.position;
+  const dx = L.x - cam.x, dz = L.z - cam.z;
+  const len = Math.hypot(dx, dz) || 1;
+  const fx = dx / len, fz = dz / len;
+  const side = (k % 2 ? 1 : -1);
+  const spread = 4.8 + Math.floor(k / 2) * 0.8;
+  const ahead = 1.8;
+  let tx = L.x + fx * ahead + (-fz) * side * spread;
+  let tz = L.z + fz * ahead + fx * side * spread;
+  let d = Math.hypot(tx - cam.x, tz - cam.z);
+  if (d < 5) {
+    const s = 5 / (d || 1);
+    tx = cam.x + (tx - cam.x) * s;
+    tz = cam.z + (tz - cam.z) * s;
+  }
+  // Keep off the boom: if still within 1.6 m of the camera-player line, push further sideways.
+  const along = (tx - cam.x) * fx + (tz - cam.z) * fz;
+  const px = tx - (cam.x + fx * along), pz = tz - (cam.z + fz * along);
+  const off = Math.hypot(px, pz);
+  if (off < 1.6) {
+    const ox = off > 1e-4 ? px / off : -fz, oz = off > 1e-4 ? pz / off : fx;
+    tx += ox * (1.6 - off);
+    tz += oz * (1.6 - off);
+    d = Math.hypot(tx - cam.x, tz - cam.z);
+    if (d < 5) { const s = 5 / (d || 1); tx = cam.x + (tx - cam.x) * s; tz = cam.z + (tz - cam.z) * s; }
+  }
+  return { tx, tz };
+}
+function placeFollowers(snap) {
+  const L = P[cur]; if (!L) return;
+  const F = snap ? crewOthers() : followerIds();
+  const ow = !!(openWorld && openWorld.active);
+  for (const id of F) {
+    const k = F.indexOf(id), s = followSlot(id) || { side: k ? 1 : -1, back: 3.2 + k * 1.6, spread: 2.4 }, p = P[id];
+    let tx, tz;
+    if (ow) { const at = owFollowXZ(L, k); tx = at.tx; tz = at.tz; }
+    else {
+      const spr = s.spread || 2.4;
+      tx = L.x - Math.sin(L.yaw) * s.back + Math.cos(L.yaw) * s.side * spr;
+      tz = L.z - Math.cos(L.yaw) * s.back - Math.sin(L.yaw) * s.side * spr;
+    }
+    if (snap || Math.hypot(p.x - L.x, p.z - L.z) > 45) {
+      p.x = tx; p.z = tz; p.y = Math.max(heightAt(tx, tz), L.y) + 0.5; p.vy = 0; p.grounded = false; p.goto = null;
+    }
+  }
+}
 
 let netLoadingMap = null;
 function focusGameForInput() {
@@ -2702,7 +2757,7 @@ async function boot() {
   setLoad(0.05, 'Loading creatures…'); await loadMany(NEEDED, p => setLoad(0.05 + p * 0.2));
   setLoad(0.3, 'Growing the meadow…');
   DCL.W[0] = scene.children.length; setLodLite(ADVENTURE); world = await buildWorld(scene, { quality: QUALITY, nests: nestInfo, renderer, lite: ADVENTURE, tier: look && look.tier }); resize(); DCL.W[1] = scene.children.length;
-  openWorld = createOpenWorld({ scene, heightAt, world, camera, renderer, toast: (a, b) => toast(a, b), journalUnlock, audio, getP: () => P[cur], worldToScreen: (x, y, z) => worldToScreen(x, y, z), getTier: () => look && look.tier, keep: () => {
+  openWorld = createOpenWorld({ scene, heightAt, world, camera, renderer, look, toast: (a, b) => toast(a, b), journalUnlock, audio, getP: () => P[cur], worldToScreen: (x, y, z) => worldToScreen(x, y, z), getTier: () => look && look.tier, keep: () => {
     const a = [];
     if (world?.ground) a.push(world.ground);
     if (world?.water) a.push(world.water);

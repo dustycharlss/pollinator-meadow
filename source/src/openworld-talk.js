@@ -158,10 +158,16 @@ export function createTalk(ctx) {
   function characterZone(p) {
     if (!p || !ctx.worldToScreen) return null;
     const fy = p.floorY ?? p.y;
-    const head = ctx.worldToScreen(p.x, fy + 1.8, p.z);
-    const feet = ctx.worldToScreen(p.x, fy, p.z);
+    const bodyY = p.y ?? fy;
+    // Union of the standing box (floorY) and the flying body (y+1.8) so a
+    // bee in the air is still inside the keep-clear zone.
+    const headW = Math.max(fy + 1.8, bodyY + 1.8);
+    const feetW = Math.min(fy, bodyY);
+    const head = ctx.worldToScreen(p.x, headW, p.z);
+    const feet = ctx.worldToScreen(p.x, feetW, p.z);
     if (!head || !feet) return null;
-    const ax = head.x, headY = head.y, feetY = feet.y;
+    const ax = head.x, headY = Math.min(head.y, feet.y);
+    const feetY = Math.max(head.y, feet.y);
     return { ax, headY, feetY, left: ax - 80, right: ax + 80, top: headY - 64, bottom: feetY + 36, ok: head.ok !== false };
   }
 
@@ -206,13 +212,13 @@ export function createTalk(ctx) {
     let want = 'A';
     if (ckz) {
       if (landscape) {
-        // Same CKZ keep-clear as portrait. If the character is in the top band, dock above the thumb zone.
+        // Keep-clear: if dock A (top-left) hits the character, move to
+        // bottom-left above the thumb zone — not down onto a high character.
         const trayRect = { x: dockAX, y: dockATop, w: trayW, h: TRAY_H };
         const hits = !(ckz.right < trayRect.x || ckz.left > trayRect.x + trayRect.w || ckz.bottom < trayRect.y || ckz.top > trayRect.y + trayRect.h);
         if (hits || ckz.top < dockATop + TRAY_H + 8) {
           want = 'B';
-          const thumbTop = innerHeight - Math.max(22, safe.b) - 210;
-          dockBTop = Math.max(safe.t + 8, thumbTop - 12 - TRAY_H);
+          dockBTop = innerHeight - Math.max(22, safe.b) - TRAY_H - 8;
         }
       } else if (ckz.bottom > dockATop - 12) {
         want = 'B';
@@ -272,7 +278,8 @@ export function createTalk(ctx) {
     const p = ctx.getP && ctx.getP();
     if (!p || !ctx.worldToScreen) return;
     const fy = p.floorY ?? p.y;
-    const head = ctx.worldToScreen(p.x, fy + 1.8, p.z);
+    const bodyY = p.y ?? fy;
+    const head = ctx.worldToScreen(p.x, Math.max(fy + 1.8, bodyY + 1.8), p.z);
     if (!head) return;
     const brW = Math.min(200, bubble.offsetWidth || 160);
     const brH = bubble.offsetHeight || 36;
