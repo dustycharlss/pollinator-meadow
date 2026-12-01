@@ -51,7 +51,7 @@ export function distToPoly(x, z, pts) {
 }
 
 /** Option A / v2: albedo carries the colour. Vertex colours are multipliers
- *  (white, except shade: High/Med 0.504/0.535/0.652, Low 0.421/0.450/0.689). An `owValley` attribute blends the valley map in.
+ *  (white, except shade: High/Med 0.504/0.535/0.652, Low 0.511/0.510/0.719). An `owValley` attribute blends the valley map in.
  */
 export function paintMeadowGround(ground, { pathPolys = [], garden, places = {}, heightAt, getTier } = {}) {
   if (!ground || !ground.geometry) return;
@@ -64,8 +64,8 @@ export function paintMeadowGround(ground, { pathPolys = [], garden, places = {},
   const sunDir = new THREE.Vector3(0.45, 0.82, 0.35).normalize();
   const valley = new Float32Array(pa.count);
   const low = !!(getTier && getTier() === 'low');
-  // High/Med (0.504, 0.535, 0.652); Low (0.421, 0.450, 0.689) only with the 4.62 m g fix.
-  const sR = low ? 0.421 : 0.504, sG = low ? 0.450 : 0.535, sB = low ? 0.689 : 0.652;
+  // High/Med (0.504, 0.535, 0.652) unchanged. Low (0.511, 0.510, 0.719) retuned for colour (1.868, 2.300, 2.126); target ~#819d7d.
+  const sR = low ? 0.511 : 0.504, sG = low ? 0.510 : 0.535, sB = low ? 0.719 : 0.652;
   const SP = 4.62; // fixed hollow sample spacing (Low's 33x33 mesh is ~11.56 m)
   for (let i = 0; i < pa.count; i++) {
     const x = pa.getX(i), z = pa.getZ(i);

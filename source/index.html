@@ -1400,6 +1400,14 @@ body.openWorld #pipCard, body.adv.openWorld #pipCard {
   transform: none !important;
   max-width: min(280px, calc(100vw - 120px)) !important;
 }
+/* Landscape: the crew rail is a top-left 2x5 grid, so (12,72) covered #1-#4. Park the card top-right of the menu, clear of tray A. */
+@media (orientation: landscape) and (max-height: 560px) {
+  #pipCard, body.openWorld #pipCard, body.adv.openWorld #pipCard {
+    left: auto !important;
+    right: 84px !important;
+    top: 8px !important;
+  }
+}
 
 html.comfort246 body.openWorld #joy, html.comfort246 body.openWorld #joy i { filter: brightness(0.96); }
 
