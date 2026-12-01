@@ -1328,6 +1328,20 @@ body.openWorld #btns #owTalk.on, body.owTalkReady #btns #owTalk { display: flex;
   transform: translateX(-50%) rotate(45deg);
 }
 #owBubble.noTail .owTail { display: none; }
+#owFriendBubble {
+  position: fixed; z-index: 41; transform: translate(0, 0);
+  background: #f6ead0; color: #3b2614; border: 2.5px solid #3b2614; border-radius: 14px;
+  padding: 5px 9px; font: 800 12px/1.2 ui-rounded, system-ui, sans-serif;
+  pointer-events: none; max-width: 200px; text-align: center;
+  filter: brightness(0.96);
+  transition: opacity 200ms linear;
+}
+#owFriendBubble .owTail {
+  position: absolute; left: 50%; bottom: -7px; width: 12px; height: 12px;
+  background: #f6ead0; border-right: 2.5px solid #3b2614; border-bottom: 2.5px solid #3b2614;
+  transform: translateX(-50%) rotate(45deg);
+}
+#owFriendBubble.noTail .owTail { display: none; }
 body.openWorld #packBtn, body.openWorld #bHubMap, body.openWorld #hubTools { display: none !important; }
 body.openWorld #dewChip, body.openWorld #nestBar, body.openWorld #shopChip { display: none !important; }
 body.openWorld #toast {
@@ -1364,6 +1378,7 @@ html.comfort246 body.openWorld #tipBox,
 html.comfort246 body.openWorld #owBar,
 html.comfort246 body.openWorld #owTalk,
 html.comfort246 body.openWorld #owBubble,
+html.comfort246 body.openWorld #owFriendBubble,
 html.comfort246 body.openWorld #pipCard,
 html.comfort246 body.openWorld .hud {
   filter: brightness(0.96);
@@ -1376,6 +1391,15 @@ html.comfort246 #pipCard, html.comfort246 #pipCard > div {
 html.comfort246 #pipCard #pipSkip, html.comfort246 #pipCard button[id="pipSkip"] { background: #f6c83a !important; }
 html.comfort246 #pipCard { filter: brightness(0.96); }
 body.owTalkOpen #pipCard { opacity: 0; pointer-events: none; }
+/* Tray-closed #pipCard was covering rail #1/#2 (x190-382, y148-232 under body.adv). Park it left of the rail, under the top band. */
+body.openWorld #pipCard, body.adv.openWorld #pipCard {
+  left: max(12px, env(safe-area-inset-left)) !important;
+  right: auto !important;
+  top: calc(max(8px, env(safe-area-inset-top)) + 64px) !important;
+  bottom: auto !important;
+  transform: none !important;
+  max-width: min(280px, calc(100vw - 120px)) !important;
+}
 
 html.comfort246 body.openWorld #joy, html.comfort246 body.openWorld #joy i { filter: brightness(0.96); }
 

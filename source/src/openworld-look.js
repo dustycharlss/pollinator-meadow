@@ -51,9 +51,9 @@ export function distToPoly(x, z, pts) {
 }
 
 /** Option A / v2: albedo carries the colour. Vertex colours are multipliers
- *  (white, except shade 0.511/0.535/0.761). An `owValley` attribute blends the valley map in.
+ *  (white, except shade: High/Med 0.504/0.535/0.652, Low 0.421/0.450/0.689). An `owValley` attribute blends the valley map in.
  */
-export function paintMeadowGround(ground, { pathPolys = [], garden, places = {}, heightAt } = {}) {
+export function paintMeadowGround(ground, { pathPolys = [], garden, places = {}, heightAt, getTier } = {}) {
   if (!ground || !ground.geometry) return;
   const geo = ground.geometry;
   const pa = geo.attributes.position, ca = geo.attributes.color, na = geo.attributes.normal;
@@ -63,11 +63,10 @@ export function paintMeadowGround(ground, { pathPolys = [], garden, places = {},
   const nrm = new THREE.Vector3();
   const sunDir = new THREE.Vector3(0.45, 0.82, 0.35).normalize();
   const valley = new Float32Array(pa.count);
-  const ys = new Float32Array(pa.count);
-  for (let i = 0; i < pa.count; i++) ys[i] = pa.getY(i);
-  // Neighbour dip: the meadow plane is a regular grid, so i±1 / i±(cols) are adjacent verts.
-  const verts = Math.round(Math.sqrt(pa.count));
-  const cols = verts;
+  const low = !!(getTier && getTier() === 'low');
+  // High/Med (0.504, 0.535, 0.652); Low (0.421, 0.450, 0.689) only with the 4.62 m g fix.
+  const sR = low ? 0.421 : 0.504, sG = low ? 0.450 : 0.535, sB = low ? 0.689 : 0.652;
+  const SP = 4.62; // fixed hollow sample spacing (Low's 33x33 mesh is ~11.56 m)
   for (let i = 0; i < pa.count; i++) {
     const x = pa.getX(i), z = pa.getZ(i);
     let r = 1, g = 1, b = 1;
@@ -78,22 +77,16 @@ export function paintMeadowGround(ground, { pathPolys = [], garden, places = {},
       // Flat-up nd is ~0.82. The old 0.35 cutoff never fired on this gentle meadow.
       if (nd < 0.70) shadeK = Math.max(shadeK, Math.min(1, (0.70 - nd) / 0.45));
     }
-    const row = Math.floor(i / cols), col = i - row * cols;
-    let neigh = 0, nSum = 0;
-    const addN = (j) => { if (j >= 0 && j < pa.count) { nSum += ys[j]; neigh++; } };
-    addN(i - 1); addN(i + 1); addN(i - cols); addN(i + cols);
-    if (heightAt) {
-      nSum += heightAt(x + 3, z) + heightAt(x - 3, z) + heightAt(x, z + 3) + heightAt(x, z - 3);
-      neigh += 4;
-    }
-    if (neigh) {
-      const dip = (nSum / neigh) - ys[i];
+    if (typeof heightAt === 'function') {
+      const h0 = heightAt(x, z);
+      const nAvg = (heightAt(x + SP, z) + heightAt(x - SP, z) + heightAt(x, z + SP) + heightAt(x, z - SP)) / 4;
+      const dip = nAvg - h0;
       if (dip > 0.10) shadeK = Math.max(shadeK, Math.min(1, (dip - 0.10) / 0.35));
     }
     if (shadeK > 0) {
-      r = 1 + (0.511 - 1) * shadeK;
-      g = 1 + (0.535 - 1) * shadeK;
-      b = 1 + (0.761 - 1) * shadeK;
+      r = 1 + (sR - 1) * shadeK;
+      g = 1 + (sG - 1) * shadeK;
+      b = 1 + (sB - 1) * shadeK;
     }
     const hy = Math.hypot(x, z);
     valley[i] = hy <= 22 ? 0 : Math.min(1, (hy - 22) / 12);
@@ -111,6 +104,7 @@ export function restoreGround(ground) {
     ground.geometry.attributes.color.needsUpdate = true;
   }
   restoreMeadowAlbedo(ground);
+  if (ud) ud.terrain = false;
 }
 
 const BASE = import.meta.env.BASE_URL || './';
@@ -170,7 +164,8 @@ export async function applyMeadowAlbedo(ground, { getTier, renderer } = {}) {
   // with the Open Meadow bake tint #e8f8e0 / haze 0.06. Per-tier colours were
   // solved on the Squid ground mask at 390x844 dpr 2 so lit lands on #9fd49a.
   ground.userData.terrain = true;
-  if (low) mat.color.setRGB(2.192, 2.602, 2.224);
+  // After the 4.62 m g fix, Low no longer needs the brighter compensatory colour.
+  if (low) mat.color.setRGB(1.868, 2.300, 2.126);
   else mat.color.setRGB(2.153, 1.983, 2.089);
   const prev = ground.userData.owMatSave.onBeforeCompile;
   mat.onBeforeCompile = (shader, ...rest) => {

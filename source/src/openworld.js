@@ -71,6 +71,7 @@ export function createOpenWorld(ctx) {
 
   const talk = createTalk({
     getP: () => ctx.getP && ctx.getP(),
+    getFriends: () => ctx.getFriends && ctx.getFriends(),
     worldToScreen: (x, y, z) => ctx.worldToScreen && ctx.worldToScreen(x, y, z),
     speak: (kind, id) => speak(kind, id),
     rawToast: (a, b) => ctx.toast && ctx.toast(a, b),
@@ -119,7 +120,7 @@ export function createOpenWorld(ctx) {
   async function paintGround() {
     const g = ctx.world && ctx.world.ground;
     if (!g || !props) return;
-    paintMeadowGround(g, { pathPolys: props.pathPolys || [], garden: props.garden, places: byId, heightAt });
+    paintMeadowGround(g, { pathPolys: props.pathPolys || [], garden: props.garden, places: byId, heightAt, getTier: () => ctx.getTier && ctx.getTier() });
     await applyMeadowAlbedo(g, { getTier: () => ctx.getTier && ctx.getTier(), renderer: ctx.renderer });
   }
 
@@ -271,6 +272,7 @@ export function createOpenWorld(ctx) {
     closeTalk: () => talk.close(),
     openTalk: () => talk.open(),
     holdToast: (msg, ms) => talk.holdToast(msg, ms),
+    showFriendBubble: (who, text) => talk.showFriendBubble(who, text),
   };
 }
 

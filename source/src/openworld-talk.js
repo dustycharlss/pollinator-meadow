@@ -77,6 +77,14 @@ export function createTalk(ctx) {
       bub.innerHTML = '<i class="owTail"></i><span class="owBubTx"></span>';
       document.body.appendChild(bub);
     }
+    let fb = document.getElementById('owFriendBubble');
+    if (!fb) {
+      fb = document.createElement('div');
+      fb.id = 'owFriendBubble';
+      fb.hidden = true;
+      fb.innerHTML = '<i class="owTail"></i><span class="owBubTx"></span>';
+      document.body.appendChild(fb);
+    }
     state.built = true;
   }
 
@@ -138,21 +146,21 @@ export function createTalk(ctx) {
   }
 
   function safeInsets() {
-    const cs = getComputedStyle(document.documentElement);
-    const read = (name, fb) => {
-      const v = cs.getPropertyValue(name).trim();
-      const n = parseFloat(v);
-      return Number.isFinite(n) ? n : fb;
-    };
-    // env() isn't on html; measure a sentinel if needed. Fall back to visualViewport / env via a probe.
+    // inset:0 + padding:env(...) — width:0;height:0 with top and bottom both set
+    // made the browser ignore bottom, so c.b became innerHeight and dock B went to y -100.
     const probe = document.getElementById('owSafeProbe') || (() => {
       const p = document.createElement('div'); p.id = 'owSafeProbe';
       p.setAttribute('aria-hidden', 'true');
-      p.style.cssText = 'position:fixed;pointer-events:none;left:env(safe-area-inset-left,0px);top:env(safe-area-inset-top,0px);right:env(safe-area-inset-right,0px);bottom:env(safe-area-inset-bottom,0px);width:0;height:0;';
       document.body.appendChild(p); return p;
     })();
-    const r = probe.getBoundingClientRect();
-    return { l: r.left, t: r.top, r: innerWidth - r.right, b: innerHeight - r.bottom };
+    probe.style.cssText = 'position:fixed;pointer-events:none;visibility:hidden;inset:0;box-sizing:border-box;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)';
+    const cs = getComputedStyle(probe);
+    return {
+      l: parseFloat(cs.paddingLeft) || 0,
+      t: parseFloat(cs.paddingTop) || 0,
+      r: parseFloat(cs.paddingRight) || 0,
+      b: parseFloat(cs.paddingBottom) || 0,
+    };
   }
 
   function characterZone(p) {
@@ -192,18 +200,20 @@ export function createTalk(ctx) {
     let dockATop, dockAX, dockBTop, dockBX, dockA = 'A', shrink = false;
     dockAX = 12 + safe.l;
     dockBX = dockAX;
-    dockBTop = Math.max(70, 64 + safe.t + 6);
+    dockBTop = Math.max(8, Math.max(70, 64 + safe.t + 6));
     if (landscape) {
       dockAX = Math.max(70, safe.l + 8);
       dockBX = dockAX;
-      dockATop = 8 + safe.t;
-      dockBTop = dockATop;
+      dockATop = Math.max(8, 8 + safe.t);
+      // Always compute B as bottom-left above the thumb zone (844x390 → y 268).
+      // Do not copy A onto B — otherwise a B frame can still paint at y 8.
+      dockBTop = Math.max(8, innerHeight - Math.max(22, safe.b) - TRAY_H - 8);
     } else {
       // Rule 1/8: dock A sits 12+92 above the action-cluster top (Interact / Talk), 588 at 390×844.
       const clusterTop = Number.isFinite(actionTop) && actionTop < innerHeight
         ? actionTop
         : (btns ? btns.getBoundingClientRect().top : (innerHeight - Math.max(22, safe.b) - 200));
-      dockATop = clusterTop - 12 - TRAY_H;
+      dockATop = Math.max(8, clusterTop - 12 - TRAY_H);
     }
     const maxRight = rLeft - 12;
     if (dockAX + trayW > maxRight) dockAX = Math.max(8, maxRight - trayW);
@@ -218,7 +228,7 @@ export function createTalk(ctx) {
         const hits = !(ckz.right < trayRect.x || ckz.left > trayRect.x + trayRect.w || ckz.bottom < trayRect.y || ckz.top > trayRect.y + trayRect.h);
         if (hits || ckz.top < dockATop + TRAY_H + 8) {
           want = 'B';
-          dockBTop = innerHeight - Math.max(22, safe.b) - TRAY_H - 8;
+          dockBTop = Math.max(8, innerHeight - Math.max(22, safe.b) - TRAY_H - 8);
         }
       } else if (ckz.bottom > dockATop - 12) {
         want = 'B';
@@ -258,6 +268,7 @@ export function createTalk(ctx) {
     const dockRect = state.open ? { x, y, w: trayW, h: TRAY_H } : null;
     const railRect = { x: rLeft, y: 0, w: innerWidth - rLeft, h: innerHeight };
     placeBubble(ckz, rLeft, safe, dockRect, railRect);
+    placeFriendBubble(ckz, rLeft, safe, dockRect, railRect);
   }
 
   function placeBubble(ckz, rLeft, safe, dockRect, railRect) {
@@ -314,6 +325,90 @@ export function createTalk(ctx) {
     bubble.classList.toggle('noTail', !tail);
   }
 
+  function placeFriendBubble(ckz, rLeft, safe, dockRect, railRect) {
+    const bubble = document.getElementById('owFriendBubble');
+    if (!bubble) return;
+    const now = performance.now();
+    if (now > (state.friendUntil || 0) && now > (state.friendFade || 0)) {
+      bubble.hidden = true; bubble.style.opacity = '';
+      state.friendWho = null;
+      return;
+    }
+    if (!state.friendWho) { bubble.hidden = true; return; }
+    if (now > state.friendUntil) {
+      const k = 1 - (now - state.friendUntil) / BUBBLE_FADE;
+      bubble.style.opacity = String(Math.max(0, k));
+    } else {
+      bubble.style.opacity = '1';
+    }
+    const p = state.friendWho;
+    if (!p || !ctx.worldToScreen) return;
+    const fy = p.floorY ?? p.y;
+    const bodyY = p.y ?? fy;
+    const head = ctx.worldToScreen(p.x, Math.max(fy + 1.8, bodyY + 1.8), p.z);
+    if (!head) return;
+    const brW = Math.min(200, bubble.offsetWidth || 140);
+    const brH = bubble.offsetHeight || 32;
+    const minX = 12 + safe.l, maxX = rLeft - 12 - brW;
+    const minY = Math.max(72, safe.t + 8);
+    const overlaps = (bx, by, w, h, r) => r && !(bx + w < r.x || bx > r.x + r.w || by + h < r.y || by > r.y + r.h);
+    const ckzRect = ckz ? { x: ckz.left, y: ckz.top, w: ckz.right - ckz.left, h: ckz.bottom - ckz.top } : null;
+    const blocked = (bx, by, w, h) => overlaps(bx, by, w, h, dockRect) || overlaps(bx, by, w, h, railRect) || overlaps(bx, by, w, h, ckzRect);
+
+    let x = head.x - brW / 2;
+    let y = (head.y - 64) - 6 - brH;
+    let tail = true, beside = false;
+    x = Math.max(minX, Math.min(maxX, x));
+    y = Math.min(y, head.y - brH - 4);
+    if (y < minY || blocked(x, y, brW, brH)) {
+      beside = true; tail = false;
+      x = head.x - 90 - brW;
+      y = head.y - brH / 2;
+      x = Math.max(minX, Math.min(maxX, x));
+      y = Math.max(minY, Math.min(head.y - 4, y));
+      if (blocked(x, y, brW, brH) || x + brW > rLeft - 12) {
+        x = Math.min(maxX, Math.max(minX, head.x + 90));
+        y = Math.max(minY, Math.min(head.y - 4, head.y - brH / 2));
+      }
+    }
+    // If still inside the player CKZ, nudge further sideways and never stay inside it.
+    if (blocked(x, y, brW, brH) && ckzRect) {
+      const leftX = Math.max(minX, ckzRect.x - brW - 8);
+      const rightX = Math.min(maxX, ckzRect.x + ckzRect.w + 8);
+      const tryLeft = !blocked(leftX, y, brW, brH);
+      const tryRight = !blocked(rightX, y, brW, brH);
+      if (tryLeft) x = leftX;
+      else if (tryRight) x = rightX;
+      y = Math.max(minY, Math.min(head.y - 4, y));
+      if (blocked(x, y, brW, brH)) {
+        y = Math.max(minY, (ckzRect.y || minY) - brH - 8);
+      }
+    }
+    if (y + brH > head.y + 4) y = head.y - brH;
+    bubble.style.transform = 'translate(0, 0)';
+    bubble.style.left = x + 'px';
+    bubble.style.top = y + 'px';
+    bubble.classList.toggle('noTail', !tail);
+    bubble.hidden = false;
+  }
+
+  function showFriendBubble(who, text) {
+    ensure();
+    const bubble = document.getElementById('owFriendBubble');
+    if (!bubble || !who) return;
+    const tx = bubble.querySelector('.owBubTx') || bubble;
+    const label = String(text || '').trim();
+    if (tx !== bubble) tx.textContent = label;
+    else bubble.textContent = label;
+    bubble.hidden = false;
+    bubble.style.opacity = '1';
+    const now = performance.now();
+    state.friendWho = who;
+    state.friendUntil = now + BUBBLE_MS;
+    state.friendFade = state.friendUntil + BUBBLE_FADE;
+    layout();
+  }
+
   function showBubble(text) {
     ensure();
     const bubble = document.getElementById('owBubble');
@@ -345,13 +440,16 @@ export function createTalk(ctx) {
     const { talk, bubble } = els();
     if (talk) talk.classList.remove('on');
     if (bubble) bubble.hidden = true;
+    const fb = document.getElementById('owFriendBubble');
+    if (fb) fb.hidden = true;
+    state.friendWho = null;
     document.body.classList.remove('owTalkReady', 'owTalkDockB', 'owTalkOpen');
     state.queued.length = 0;
   }
 
   return {
     get open() { return state.open; },
-    ensure, enter, leave, layout, open, close, toggle, holdToast, showBubble,
+    ensure, enter, leave, layout, open, close, toggle, holdToast, showBubble, showFriendBubble,
     markUse() { state.lastUse = performance.now(); },
   };
 }

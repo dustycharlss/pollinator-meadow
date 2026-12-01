@@ -365,7 +365,10 @@ export async function buildOwProps({ root, heightAt, world, getTier, places, pat
   const boardIm = instanced(part('signs/signpost-board'), places.length, { cast: true });
   if (boardIm) root.add(boardIm);
   places.forEach((pl, i) => {
-    const x = pl.x, z = pl.z - Math.min(6, pl.r * 0.45), y = heightAt(x, z);
+    let x = pl.x, z = pl.z - Math.min(6, pl.r * 0.45);
+    // Keep the 180° turn, but shift off the gate axis so the arch no longer clips the face.
+    if (pl.id === 'training_garden') x = pl.x + 4.5;
+    const y = heightAt(x, z);
     // face toward the place centre (and typically the path). Training Garden
     // stands just behind the gate, so flip it 180° so arrivals see the face.
     let yaw = Math.atan2(pl.x - x, pl.z - z) || 0;

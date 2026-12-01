@@ -1415,28 +1415,37 @@ function owFollowXZ(L, k) {
   let tx = L.x + fx * ahead + (-fz) * side * spread;
   let tz = L.z + fz * ahead + fx * side * spread;
   let d = Math.hypot(tx - cam.x, tz - cam.z);
-  if (d < 5) {
-    const s = 5 / (d || 1);
-    tx = cam.x + (tx - cam.x) * s;
-    tz = cam.z + (tz - cam.z) * s;
-  }
-  // Keep off the boom: if still within 1.6 m of the camera-player line, push further sideways.
-  const along = (tx - cam.x) * fx + (tz - cam.z) * fz;
-  const px = tx - (cam.x + fx * along), pz = tz - (cam.z + fz * along);
-  const off = Math.hypot(px, pz);
-  if (off < 1.6) {
-    const ox = off > 1e-4 ? px / off : -fz, oz = off > 1e-4 ? pz / off : fx;
-    tx += ox * (1.6 - off);
-    tz += oz * (1.6 - off);
+  const pushOff = () => {
+    const along = (tx - cam.x) * fx + (tz - cam.z) * fz;
+    const px = tx - (cam.x + fx * along), pz = tz - (cam.z + fz * along);
+    const off = Math.hypot(px, pz);
+    if (off < 1.6) {
+      const ox = off > 1e-4 ? px / off : -fz, oz = off > 1e-4 ? pz / off : fx;
+      tx += ox * (1.6 - off);
+      tz += oz * (1.6 - off);
+    }
+  };
+  const pushFar = () => {
     d = Math.hypot(tx - cam.x, tz - cam.z);
-    if (d < 5) { const s = 5 / (d || 1); tx = cam.x + (tx - cam.x) * s; tz = cam.z + (tz - cam.z) * s; }
-  }
+    if (d < 5) {
+      const s = 5 / (d || 1);
+      tx = cam.x + (tx - cam.x) * s;
+      tz = cam.z + (tz - cam.z) * s;
+    }
+  };
+  pushFar();
+  pushOff();
+  pushFar();
+  pushOff();
   return { tx, tz };
 }
 function placeFollowers(snap) {
   const L = P[cur]; if (!L) return;
-  const F = snap ? crewOthers() : followerIds();
   const ow = !!(openWorld && openWorld.active);
+  // In Open Meadow, snap every parked body (not just the 2 crew-mates) so none start on the boom.
+  const F = ow
+    ? Object.keys(P).filter((id) => id !== cur && P[id] && typeof P[id].x === 'number')
+    : (snap ? crewOthers() : followerIds());
   for (const id of F) {
     const k = F.indexOf(id), s = followSlot(id) || { side: k ? 1 : -1, back: 3.2 + k * 1.6, spread: 2.4 }, p = P[id];
     let tx, tz;
@@ -1999,16 +2008,22 @@ function enterOpenMeadow() {
     p.yaw = Math.atan2(10 - p.x, -46 - p.z); // face Sunny Hollow
     if (riders && riders[cur]) riders[cur].rotation.y = p.yaw;
   }
-  if (typeof placeFollowers === 'function') placeFollowers(true);
   const entered = openWorld ? openWorld.enter() : null;
   wantOpenWorld = false;
   if ($('pValley')) $('pValley').style.display = 'none';
-  cam.swoop = 0; cam.zoomT = 1; cam.zoom = 1; cam.pitch = 0.35;
-  if (p) { cam.fx = p.x; cam.fz = p.z; cam.fy = p.y; cam.yaw = p.yaw; }
   document.body.classList.add('openWorld', 'freePlay');
   document.documentElement.classList.add('comfort246', 'openWorld');
-  renderCrewDock();
-  updateRoundHud(true);
+  const finish = () => {
+    cam.swoop = 0; cam.zoomT = 1; cam.zoom = 1; cam.pitch = 0.35;
+    if (p) { cam.fx = p.x; cam.fz = p.z; cam.fy = p.y; cam.yaw = p.yaw; }
+    try { updateCamera(1 / 30); } catch (e) {}
+    // Must run after enter() sets active, otherwise owFollowXZ is skipped.
+    if (typeof placeFollowers === 'function') placeFollowers(true);
+    renderCrewDock();
+    updateRoundHud(true);
+  };
+  if (entered && typeof entered.then === 'function') return entered.then(() => { finish(); return entered; });
+  finish();
   return entered;
 }
 if ($('tOpen')) $('tOpen').onclick = () => enterOpenMeadow();
@@ -2757,7 +2772,7 @@ async function boot() {
   setLoad(0.05, 'Loading creatures…'); await loadMany(NEEDED, p => setLoad(0.05 + p * 0.2));
   setLoad(0.3, 'Growing the meadow…');
   DCL.W[0] = scene.children.length; setLodLite(ADVENTURE); world = await buildWorld(scene, { quality: QUALITY, nests: nestInfo, renderer, lite: ADVENTURE, tier: look && look.tier }); resize(); DCL.W[1] = scene.children.length;
-  openWorld = createOpenWorld({ scene, heightAt, world, camera, renderer, look, toast: (a, b) => toast(a, b), journalUnlock, audio, getP: () => P[cur], worldToScreen: (x, y, z) => worldToScreen(x, y, z), getTier: () => look && look.tier, keep: () => {
+  openWorld = createOpenWorld({ scene, heightAt, world, camera, renderer, look, toast: (a, b) => toast(a, b), journalUnlock, audio, getP: () => P[cur], getFriends: () => { try { return (typeof followerIds === 'function' ? followerIds() : []).map(id => P[id]).filter(Boolean); } catch (e) { return []; } }, worldToScreen: (x, y, z) => worldToScreen(x, y, z), getTier: () => look && look.tier, keep: () => {
     const a = [];
     if (world?.ground) a.push(world.ground);
     if (world?.water) a.push(world.water);
