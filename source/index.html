@@ -1236,6 +1236,32 @@ html.reduceMotion #jCrit .cStamp{animation:none}
 #bJournal.critNew::after{content:"";position:absolute;right:-6px;top:-6px;width:22px;height:22px;background:url(ui/fuller/journal/badge-new.png) center/contain no-repeat}
 .book .tabs button{min-width:0}
 </style>
+
+<style id="openWorldComfort">
+/* Motion comfort + Open Meadow chrome. New CSS only; does not edit ui/ files.
+   3D framebuffer is also clamped to 246 in the grade/clamp pass. */
+html.comfort246 { background-color: #f6f6f6; }
+#owBar { display: none; position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%);
+  z-index: 40; max-width: min(96vw, 520px); padding: 8px 10px; border-radius: 16px;
+  background: rgba(246, 242, 220, 0.94); border: 2px solid #6a8a58; box-shadow: 0 6px 18px rgba(40,50,30,.25);
+  pointer-events: auto; }
+#owBar.on { display: block; }
+body.inRound #owBar.on { bottom: 88px; max-width: min(94vw, 420px); }
+#owBar .owRow { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+#owBar .owPhrases { margin-top: 6px; }
+#owBar button { appearance: none; border: 1.5px solid #5a7a4a; background: #f0ebd4; color: #2a3a24;
+  border-radius: 999px; padding: 4px 7px; font: 700 11px ui-rounded, system-ui, sans-serif; cursor: pointer; }
+#owBar button.owE { width: 32px; height: 32px; padding: 0; font-size: 16px; }
+#owBar button:active { transform: scale(0.96); }
+#owBubble { position: fixed; z-index: 41; transform: translate(-50%, -120%);
+  background: #f6f0dc; color: #2a3a24; border: 2px solid #5a7a4a; border-radius: 14px;
+  padding: 6px 10px; font: 700 14px ui-rounded, system-ui, sans-serif; pointer-events: none;
+  max-width: 70vw; text-align: center; }
+body.openWorld #packBtn, body.openWorld #bHubMap, body.openWorld #hubTools { display: none !important; }
+body.openWorld #dewChip, body.openWorld #nestBar, body.openWorld #shopChip { display: none !important; }
+body.openWorld .adv #pValley { } /* hidden in JS when open world is on */
+html.reduceMotion #owBar button { transition: none; }
+</style>
 </head>
 <body>
 <canvas id="c"></canvas>
@@ -1297,11 +1323,12 @@ html.reduceMotion #jCrit .cStamp{animation:none}
 <button id="bHubMap" type="button" aria-label="Level menu">🗺️ Levels</button>
 <div id="hubTools"><div class="htRow"><button id="bHubCrew" type="button">⛺ Crew</button><button id="bHubSkins" type="button">🎨 Skins</button></div><div id="hubNote">▶ Play: no timer, swap animals any time · ⏱ Timed: race the clock for stars · progress always saves</div></div>
 
-<div id="title" class="on fd"><picture><source media="(orientation:landscape)" srcset="./ui/screens/title-bg-landscape-720.webp"><img class="fdBg" src="./ui/screens/title-bg-portrait-720.webp" alt=""></picture><div class="logo" data-slot="logo"><img id="logoImg" src="./img/logo.webp" srcset="./img/logo@1x.webp 1x, ./img/logo.webp 2x" alt="Pollinator Meadow" onerror="this.remove();document.getElementById('logoTxt').hidden=false"><div id="logoTxt" hidden><span class="fl">🌼</span><h1>Pollinator Meadow</h1></div><small>Grow your meadow. Gather, build and bloom.</small></div>
+<div id="title" class="on fd"><picture><source media="(orientation:landscape)" srcset="./ui/screens/title-bg-landscape-720.webp"><img class="fdBg" src="./ui/screens/title-bg-portrait-720.webp" alt=""></picture><div class="logo" data-slot="logo"><img id="logoImg" src="./img/logo.webp" srcset="./img/logo@1x.webp 1x, ./img/logo.webp 2x" alt="Pollinator Meadow" onerror="this.remove();document.getElementById('logoTxt').hidden=false"><div id="logoTxt" hidden><span class="fl">🌼</span><h1>Pollinator Meadow</h1></div><small>Wander the meadow. Visit the Valley. No timers, no walls.</small></div>
 <button class="fdBtn" id="tChallenge" hidden style="display:none"></button><button class="fdBtn" id="tRelaxed" hidden style="display:none"></button>
 <div class="menu">
-  <button class="big" id="tValley">▶ Play Adventure</button>
-  <button class="big" id="play">▶ Arcade Play</button>
+  <button class="big" id="tOpen">🌼 Open Meadow</button>
+  <button class="big sec" id="tValley">🗺️ Trials</button>
+  <button class="big sec" id="play">▶ Arcade Play</button>
   <button class="big sec" id="cont" style="display:none">⏩ Continue round</button>
   <div class="lens" id="lens"><span>Round</span></div>
   <div id="bestTxt"></div>
@@ -1419,7 +1446,7 @@ html.reduceMotion #jCrit .cStamp{animation:none}
 
 <div class="ov" id="journal"><div class="book">
   <div class="hd"><h2>📖 Field Journal</h2><span id="jCount" style="font-weight:700"></span></div>
-  <div class="tabs" id="jTabs"><button data-t="0">🍯 Foods <small></small></button><button data-t="1">🐾 Animals <small></small></button><button data-t="2">🌦️ Moments <small></small></button><button data-t="3">🐞 Critters <small></small></button></div>
+  <div class="tabs" id="jTabs"><button data-t="0">🍯 Foods <small></small></button><button data-t="1">🐾 Animals <small></small></button><button data-t="2">🌦️ Moments <small></small></button><button data-t="3">🐞 Critters <small></small></button><button data-t="4">📍 Places <small></small></button></div>
   <div class="pg flip" id="jPg"><div class="art" id="jArt"></div><div class="txt"><div class="nm" id="jName"></div><div class="tm" id="jTeam"></div><p id="jFact"></p><p class="ht" id="jHint"></p><button class="g" id="jGuide">📍 Guide me there</button></div></div>
   <div id="jCrit" style="display:none"></div>
   <div class="nav"><button id="jPrev">◀</button><div class="dots" id="jDots"></div><button id="jNext">▶</button></div>

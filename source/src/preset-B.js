@@ -181,14 +181,14 @@ function lutTexture(g) {
 export function lutReady() { return !!(lutTex && lutTex.userData.ready); }
 
 /** Final colour grade (lift/gain/sat/contrast, peach haze, rose vignette) as a ShaderPass. Runs after OutputPass (sRGB). */
-export function makeGradePassB(P = PRESET_B) {
+export function makeGradePassB(P = PRESET_B, maxRgb = 246 / 255) {
   const g = P.grade;
   const pass = new ShaderPass({
     uniforms: { tDiffuse: { value: null }, sat: { value: g.saturation }, contrast: { value: g.contrast }, bright: { value: g.brightness }, lift: { value: col(g.lift) }, gain: { value: col(g.gain) },
       vignette: { value: g.vignette }, vigColor: { value: col(g.vignetteColor) }, haze: { value: g.haze }, hazeColor: { value: col(g.hazeColor) },
-      lut: { value: lutTexture(g) }, lutI: { value: 0 } },
+      lut: { value: lutTexture(g) }, lutI: { value: 0 }, maxRgb: { value: maxRgb } },
     vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-    fragmentShader: `uniform sampler2D tDiffuse, lut; uniform float sat, contrast, bright, vignette, haze, lutI; uniform vec3 lift, gain, vigColor, hazeColor; varying vec2 vUv;
+    fragmentShader: `uniform sampler2D tDiffuse, lut; uniform float sat, contrast, bright, vignette, haze, lutI, maxRgb; uniform vec3 lift, gain, vigColor, hazeColor; varying vec2 vUv;
       // l20p: 32^3 LUT as a 1024x32 strip (x = R + 32*B, y = G), folded into this pass so it costs no extra fullscreen draw.
       vec3 lut32(vec3 c){ c = clamp(c, 0.0, 1.0); float b = c.b * 31.0, b0 = floor(b), b1 = min(b0 + 1.0, 31.0);
         float x = (c.r * 31.0 + 0.5) / 1024.0, y = (c.g * 31.0 + 0.5) / 32.0;
@@ -200,9 +200,22 @@ export function makeGradePassB(P = PRESET_B) {
         c = mix(c, hazeColor, haze * (1.0 - smoothstep(0.0, 0.7, vUv.y)) * 0.6 + haze * 0.3);
         c = mix(c, c * vigColor * 1.2, smoothstep(0.38, 0.95, d) * vignette);
         if (lutI > 0.0) c = mix(c, lut32(c), lutI);
-        gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0); }`
+        gl_FragColor = vec4(clamp(c, 0.0, maxRgb), 1.0); }`
   });
   pass.name = 'presetB-grade'; return pass;
+}
+
+export const COMFORT_MAX_RGB = 246 / 255;
+
+export function makeClampPass(maxRgb = COMFORT_MAX_RGB) {
+  const pass = new ShaderPass({
+    uniforms: { tDiffuse: { value: null }, maxRgb: { value: maxRgb } },
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+    fragmentShader: `uniform sampler2D tDiffuse; uniform float maxRgb; varying vec2 vUv;
+      void main(){ vec4 c = texture2D(tDiffuse, vUv); gl_FragColor = vec4(min(c.rgb, vec3(maxRgb)), c.a); }`,
+  });
+  pass.name = 'comfort-clamp';
+  return pass;
 }
 
 /** EffectComposer for the chosen quality: Render -> Bloom -> Output -> Grade. Returns null on 'low' (render directly). */
@@ -215,7 +228,9 @@ export function isSoftGl(renderer) {
 }
 
 export function createComposerB(renderer, scene, camera, fx, P = PRESET_B) {
-  const Q = fx.quality; if (!Q.bloom && !Q.grade) return null;
+  const Q = fx.quality;
+  const maxRgb = fx.comfortMaxRgb != null ? fx.comfortMaxRgb : 1;
+  if (!Q.bloom && !Q.grade && !(maxRgb < 1)) return null;
   const size = renderer.getSize(new THREE.Vector2()), pr = renderer.getPixelRatio();
   const soft = !!(fx.softGl ?? isSoftGl(renderer));
   // Half-float composer/bloom targets often clear to black on SwiftShader; use 8-bit and skip bloom there.
@@ -225,7 +240,8 @@ export function createComposerB(renderer, scene, camera, fx, P = PRESET_B) {
   composer.addPass(new RenderPass(scene, camera));
   if (Q.bloom && !soft) { const b = new UnrealBloomPass(new THREE.Vector2(size.x * Q.bloomScale, size.y * Q.bloomScale), P.bloom.strength, P.bloom.radius, P.bloom.threshold); b.name = 'presetB-bloom'; composer.addPass(b); }
   composer.addPass(new OutputPass());
-  if (Q.grade) composer.addPass(makeGradePassB(P));
+  if (Q.grade) composer.addPass(makeGradePassB(P, maxRgb));
+  else if (maxRgb < 1) composer.addPass(makeClampPass(maxRgb));
   return composer;
 }
 

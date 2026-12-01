@@ -8,6 +8,7 @@
 // tune() blends the day share of that toward preset B every frame.
 import * as THREE from 'three';
 import { PRESET_B as B, pastelize, createComposerB, cssOverlayB, sunDirectionB, isSoftGl, lutReady } from './preset-B.js';
+import { COMFORT_MAX_RGB } from './openworld-comfort.js';
 import { fullerLevel, NIGHT_LEVELS } from './fuller.js';
 import { skipCustomShaders, cullWorldFx, isCaveLevel } from './l20-fallback.js';
 import { initPerf } from './perf.js';
@@ -59,8 +60,8 @@ const QMAP = { low: 'low', med: 'medium', high: 'medium', ultra: 'high' }; // ph
 const LOOKS = {
   low:   { post: false, bloom: false, bloomScale: 0, grade: false, msaa: 0, shadow: 512, motes: 12, fogFar: 70, vignette: true, bake: true },
   med:   { post: true, bloom: false, bloomScale: 0, grade: true, msaa: 0, shadow: 0, motes: 24, fogFar: 95 },
-  high:  { post: true, bloom: true, bloomScale: 0.5, grade: true, msaa: 0, shadow: 1024, motes: 24, fogFar: 95 },
-  ultra: { post: true, bloom: true, bloomScale: 1, grade: true, msaa: 4, shadow: 2048, motes: 46, fogFar: 95 },
+  high:  { post: true, bloom: false, bloomScale: 0.5, grade: true, msaa: 0, shadow: 1024, motes: 24, fogFar: 95 }, // comfort: bloom off by default
+  ultra: { post: true, bloom: false, bloomScale: 1, grade: true, msaa: 4, shadow: 2048, motes: 46, fogFar: 95 },
 };
 const SUN_B = new THREE.Vector3(...B.sun.worldDir).normalize();
 
@@ -138,10 +139,15 @@ export function createLook({ renderer, scene, camera, hemi, sun, isMobile, getPl
     postLockedOff = true;
     if (composer) { composer.renderTarget1.dispose(); composer.renderTarget2.dispose(); composer = null; bloomPass = null; gradePass = null; }
   }
+  let comfortBloom = false; // off by default (motion comfort)
+  let comfortMaxRgb = COMFORT_MAX_RGB;
   function buildComposer() {
     if (composer) { composer.renderTarget1.dispose(); composer.renderTarget2.dispose(); composer = null; bloomPass = null; gradePass = null; }
-    if (postLockedOff || !L.post) return;
-    const fx = { quality: { bloom: L.bloom, bloomScale: L.bloomScale || 0.5, grade: L.grade, msaa: L.msaa }, softGl: isSoftGl(renderer) };
+    if (postLockedOff) return;
+    const wantBloom = !!(L.post && L.bloom && comfortBloom);
+    const wantGrade = !!(L.post && L.grade);
+    if (!wantBloom && !wantGrade && !(comfortMaxRgb < 1)) return;
+    const fx = { quality: { bloom: wantBloom, bloomScale: L.bloomScale || 0.5, grade: wantGrade, msaa: L.post ? L.msaa : 0 }, softGl: isSoftGl(renderer), comfortMaxRgb };
     composer = createComposerB(renderer, scene, camera, fx, Pnow || B);
     bloomPass = composer && composer.passes.find(p => p.name === 'presetB-bloom');
     gradePass = composer && composer.passes.find(p => p.name === 'presetB-grade');
@@ -226,6 +232,8 @@ export function createLook({ renderer, scene, camera, hemi, sun, isMobile, getPl
   }
   function applyLookBloom() {
     if (!bloomPass) return;
+    bloomPass.enabled = !!comfortBloom;
+    if (!comfortBloom) return;
     const bq = patchLook && patchLook.bloom_per_quality && patchLook.bloom_per_quality[qBucket()];
     if (bq && bq.enabled !== false) { bloomPass.strength = bq.strength; bloomPass.radius = bq.radius; bloomPass.threshold = bq.threshold; }
     else { bloomPass.strength = B.bloom.strength; bloomPass.radius = B.bloom.radius; bloomPass.threshold = B.bloom.threshold; }
@@ -377,5 +385,17 @@ export function createLook({ renderer, scene, camera, hemi, sun, isMobile, getPl
   // Tier is applied last: applyLookBloom reads patchLook/qBucket declared above (TDZ crash on High/Ultra otherwise).
   perf.onTierChange(t => applyTier(t.name));
   applyTier(perf.getTier());
-  return { perf, tune, render, frame, start, resize, styleScene, status, setPatch, setMaster, disablePost, sky, motes, sunDir: () => dirO.clone(), get tier() { return tierName; }, get look() { return L; }, get patch() { return patchLook && patchLook.recipeKey; } };
+  function setComfort(opts = {}) {
+    if (opts.bloom != null) comfortBloom = !!opts.bloom;
+    if (opts.maxRgb != null) comfortMaxRgb = opts.maxRgb;
+    buildComposer();
+    applyLookBloom();
+    applyLookGrade();
+  }
+  function budget() {
+    const r = renderer.info.render;
+    return { draws: r.calls, tris: r.triangles, points: r.points, lines: r.lines, post: !!composer, bloom: !!(bloomPass && bloomPass.enabled), look: tierName, maxRgb: comfortMaxRgb };
+  }
+  return { perf, tune, render, frame, start, resize, styleScene, status, setPatch, setMaster, disablePost, setComfort, budget, sky, motes, sunDir: () => dirO.clone(), get tier() { return tierName; }, get look() { return L; }, get patch() { return patchLook && patchLook.recipeKey; }, get comfortBloom() { return comfortBloom; } };
+
 }

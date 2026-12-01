@@ -40,11 +40,14 @@ import { bindVoice, presentLevelTips, preloadTips, fillHowTips, dismissLevelTips
 import { noteInteractTip, seenInteractTip, markInteractTip, resetInteractTips, TIP_MS, interactTipsState } from './interact-tips.js';
 import { CLIP, inRoute } from './declutter.js';
 import { createLook } from './look.js';
+import { comfortCamFlags } from './openworld-comfort.js';
+import { createOpenWorld, placesJournalList } from './openworld.js';
 import { createCritters } from './critters.js';
 // Adventure refocus (Nov 9): build mode, species buildings, resource economy, Command wheel/helper AI,
 // heal meter + Pack Up gate are cut. Levels end when their goal is met. Petals are the score.
 export const ADVENTURE = true;
 document.body.classList.toggle('adv', ADVENTURE);
+let openWorld = null, wantOpenWorld = false;
 import { createOutlines, OUTLINE_SELF } from './outline.js';
 import CRIT_J from './critter-journal.json';
 import { CLASSES, CLASS_OF, CLASS_ORDER, classOf, badgeImg, setColorBlind } from './classes.js';
@@ -121,6 +124,8 @@ const camera = new THREE.PerspectiveCamera(62, 1, 0.3, 700);
 const hemi = new THREE.HemisphereLight(0xcfe8ff, 0x6a8a4a, 1.5); scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xfff0d0, 2.4); sun.position.set(60, 120, 40); scene.add(sun);
 const look = createLook({ renderer, scene, camera, hemi, sun, isMobile, getPlayer: () => (typeof P !== 'undefined' && P && P[cur]) ? P[cur] : null });
+document.documentElement.classList.add('comfort246');
+try { look.setComfort({ bloom: false, maxRgb: 246 / 255 }); } catch (e) {}
 
 const audio = createAudio();
 const input = createInput(canvas);
@@ -555,8 +560,8 @@ function journalUnlock(key, label) {
     toast('📖 New journal page: ' + label, 3200); audio.blip(5); }
   if ($('journal').classList.contains('on')) renderJournal(); return true;
 }
-let jTab = FEATURES.teamFoods ? 0 : 1; const jPages = [0, 0, 0, 0];
-const JTABS = [() => SPECIAL, () => SPECIES_ORDER.map(id => ({ id: 'a:' + id, sp: SPECIES[id] })), () => MOMENTS.map(m => ({ ...m, id: 'm:' + m.id })), () => CRIT_J.entries];
+let jTab = FEATURES.teamFoods ? 0 : 1; const jPages = [0, 0, 0, 0, 0];
+const JTABS = [() => SPECIAL, () => SPECIES_ORDER.map(id => ({ id: 'a:' + id, sp: SPECIES[id] })), () => MOMENTS.map(m => ({ ...m, id: 'm:' + m.id })), () => CRIT_J.entries, () => placesJournalList()];
 // ---- l20p: Critter Spotting tab (3x4 cards; tap a card for its page). Gentle: nothing is gated on it. ----
 const CRIT_N = CRIT_J.entries.length;
 const critSeenN = () => CRIT_J.entries.filter(e => save.critterSeen[e.id]).length;
@@ -607,22 +612,31 @@ function renderCritters() {
 function openJournal(page, tab) {
   if (shopOpen) return;
   if (tab != null) jTab = tab; if (jTab === 0 && !FEATURES.teamFoods) jTab = 1;
-  if (jTab === 0) { const firstUn = SPECIAL.findIndex(s => !save.journal[s.id]); jPages[0] = page != null ? page : Math.max(0, firstUn < 0 ? 0 : jPages[0]); }
+  if (jTab === 4) {
+    art.className = 'art' + (got ? '' : ' empty'); art.innerHTML = `<span>${d.icon || '📍'}</span>`;
+    $('jName').textContent = got ? d.name : '??? Not visited yet';
+    jt.textContent = got ? 'A place in the Open Meadow' : 'Wander the meadow to find this place.';
+    $('jFact').textContent = got ? (d.fact || '') : ''; $('jHint').textContent = got ? '' : '💡 ' + (d.hint || '');
+    $('jGuide').style.display = got ? 'none' : '';
+    $('jGuide').onclick = () => { closeJournal(); toast('📍 Follow the arrow to ' + d.name, 2800); };
+  } else if (jTab === 0) { const firstUn = SPECIAL.findIndex(s => !save.journal[s.id]); jPages[0] = page != null ? page : Math.max(0, firstUn < 0 ? 0 : jPages[0]); }
   else if (page != null) jPages[jTab] = page;
   renderJournal();
   $('journal').classList.add('on'); input.active = false; paused = true; $('bJournal').classList.remove('pulse'); $('bPause').classList.remove('pulse');
 }
 function closeJournal() { $('journal').classList.remove('on'); syncPause(); }
 function tabCounts() {
-  const tc = [specialFound(), SPECIES_ORDER.filter(i => save.journal['a:' + i]).length, MOMENTS.filter(m => save.journal['m:' + m.id]).length, critSeenN()];
+  const tc = [specialFound(), SPECIES_ORDER.filter(i => save.journal['a:' + i]).length, MOMENTS.filter(m => save.journal['m:' + m.id]).length, critSeenN(), Object.keys(save.journal).filter(k => k[0] === 'p' && k[1] === ':').length];
   document.querySelectorAll('#jTabs button').forEach(b => { b.classList.toggle('act', +b.dataset.t === jTab); b.querySelector('small').textContent = tc[+b.dataset.t] + '/' + JTABS[+b.dataset.t]().length; });
   return tc;
 }
 function renderJournal(anim) {
   $('bJournal').classList.remove('critNew');
   if (jTab === 3) { renderCritters(); tabCounts(); return; }
+  if (jTab === 4) { /* places: use the standard page layout below */ }
   $('jPg').style.display = ''; document.querySelector('#journal .nav').style.display = ''; $('jCrit').style.display = 'none'; critOpen = null;
-  const list = JTABS[jTab](), jPage = (jPages[jTab] = Math.min(jPages[jTab], list.length - 1)), d = list[jPage], got = save.journal[d.id];
+  const list = JTABS[jTab]() || []; if (!list.length) { tabCounts(); return; }
+  const jPage = (jPages[jTab] = Math.max(0, Math.min(jPages[jTab], list.length - 1))), d = list[jPage], got = save.journal[d.id];
   const art = $('jArt'), jt = $('jTeam');
   $('jGuide').style.display = 'none'; $('jFact').style.display = got ? '' : 'none'; $('jHint').style.display = got ? 'none' : '';
   if (jTab === 0) {
@@ -1019,15 +1033,18 @@ function declutterTick() {
 }
 function updateCamera(dt) {
   const p = playing ? (build && build.active ? bmFocus(dt) : P[cur]) : titleTarget(dt), sp = SPECIES[cur], now = performance.now(), bm = !!(build && build.active);
+  const cf = comfortCamFlags();
+  if (playing) { cam.zoomT = 1; cam.swoop = 0; cam.shakeT = 0; } // comfort: no zoom, no swoop, no shake
   cam.yaw += input.dYaw; cam.pitch = Math.max(0.1, Math.min(0.95, cam.pitch + input.dPitch)); input.dYaw = input.dPitch = 0;
   const idle = !input.orbiting && now - input.lastOrbit > 1200;
   if (!playing) { cam.yaw += dt * 0.12; cam.zoomT = 3.4; cam.pitch += (0.5 - cam.pitch) * Math.min(1, dt); }
   else if (idle && p.speed > 1) { let d = p.yaw - cam.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); if (Math.abs(d) < 2.2) cam.yaw += d * 1.4 * (1 - Math.abs(d) / 2.3) * dt; }
   if (playing && !input.orbiting && now - input.lastOrbit > (bm ? 1200 : 2500)) cam.pitch += ((bm ? 0.8 : 0.35) - cam.pitch) * Math.min(1, dt * (bm ? 2.5 : 0.8));
-  if (cam.swoop > 0 && reduceOn()) cam.swoop = 0; // POLISH reduce motion: no swoosh cuts
-  const sw = cam.swoop > 0; if (sw) cam.swoop -= dt; const k = 1 - Math.exp(-(!playing ? 0.7 : sw ? 3.5 : 12) * dt); cam.fx += (p.x - cam.fx) * k; cam.fz += (p.z - cam.fz) * k;
+  if (cam.swoop > 0 && (reduceOn() || cf.noSwoop)) cam.swoop = 0; // comfort + reduce motion: no swoosh cuts
+  const sw = cam.swoop > 0; if (sw) cam.swoop -= dt; const k = 1 - Math.exp(-(!playing ? cf.titleK : sw ? cf.swoopK : cf.followK) * dt); cam.fx += (p.x - cam.fx) * k; cam.fz += (p.z - cam.fz) * k;
   const floorY = p.floorY ?? p.y, tgtY = Math.max(floorY, p.y - 4.5); cam.fy += (tgtY - cam.fy) * (1 - Math.exp(-(!playing ? 0.7 : sw ? 3 : 5) * dt));
-  cam.zoom += ((cam.zoomT ?? 1) * (bm ? 1.9 : 1) - cam.zoom) * Math.min(1, dt * 4); const dist = (8 + sp.size * 1.2) * cam.zoom, cp = Math.cos(cam.pitch), spn = Math.sin(cam.pitch);
+  cam.zoom += ((cam.zoomT ?? 1) * (playing ? 1 : (bm ? 1.9 : 1)) - cam.zoom) * Math.min(1, dt * 4);
+  const dist = (8 + sp.size * 1.2) * cam.zoom, cp = Math.cos(cam.pitch), spn = Math.sin(cam.pitch);
   const focusY = cam.fy + 0.9 + sp.size * 0.25 + Math.max(0, p.y - cam.fy) * 0.5;
   let cx = cam.fx - Math.sin(cam.yaw) * dist * cp, cz = cam.fz - Math.cos(cam.yaw) * dist * cp, cy = focusY + dist * spn;
   cy = Math.max(cy, heightAt(cx, cz) + 1.2);
@@ -1062,10 +1079,11 @@ function updateCamera(dt) {
     cam.occ = want;
     if (zones && valleySession) zones.fadeLine(cx, cy, cz, fx, fy, fz, dt);
     cam.shopK = cam.shopK ?? 1; cam.shopK += (want - cam.shopK) * Math.min(1, dt * (want < cam.shopK ? 12 : 2.5));
+    if (cf.noOcclusionPull) cam.shopK = 1;
     if (cam.shopK < 0.999) { cx = fx + (cx - fx) * cam.shopK; cy = fy + (cy - fy) * cam.shopK; cz = fz + (cz - fz) * cam.shopK; cy = Math.max(cy, heightAt(cx, cz) + 0.9); }
   }
   camera.position.set(cx, cy, cz); tmpV.set(cam.fx + ox, focusY + oy, cam.fz + oz); camera.lookAt(tmpV);
-  if (cam.shakeT > 0) { cam.shakeT = Math.max(0, cam.shakeT - dt); const k = cam.shakeT / 0.3 * 0.012; camera.rotateX((Math.random() - 0.5) * k * 2); camera.rotateY((Math.random() - 0.5) * k * 2); } // l20r: BigScoot impact shake (rotation only, so the camera-settle flag is unaffected)
+  if (cam.shakeT > 0) { cam.shakeT = 0; } // comfort: no camera shake
   { // l20p: camera-settle flag (hub draw cap). A player jump > 3 m between camera frames (teleport / spawn / respawn) unsettles it;
     // it settles once the camera-to-player offset moves < 2 m/s (slow pitch easing allowed) with the focus lag < 1 m and the zoom eased, for 0.25 s (8 s fallback).
     const pl = P[cur];
@@ -1077,7 +1095,7 @@ function updateCamera(dt) {
       cam.sx = pl.x; cam.sz = pl.z;
     }
   }
-  const baseFov = innerWidth / innerHeight < 1 ? 70 : 62; const wantFov = baseFov + (p.boostT > 0 && boostFovOn() ? 6 : 0); cam.fov += (wantFov - cam.fov) * Math.min(1, dt * 4); if (Math.abs(camera.fov - cam.fov) > 0.05) { camera.fov = cam.fov; camera.updateProjectionMatrix(); world.resize(innerHeight * renderer.getPixelRatio(), camera.fov); }
+  const baseFov = innerWidth / innerHeight < 1 ? 70 : 62; const wantFov = baseFov; cam.fov += (wantFov - cam.fov) * Math.min(1, dt * 4); if (Math.abs(camera.fov - cam.fov) > 0.05) { camera.fov = cam.fov; camera.updateProjectionMatrix(); world.resize(innerHeight * renderer.getPixelRatio(), camera.fov); }
 }
 
 // ---------- compass arrow ----------
@@ -1086,7 +1104,8 @@ function updateAssist(dt, t) {
   if (!homeInd) homeInd = createHomeInd(scene);
   const p = P[cur];
   const on = settings.arrowAssist !== false;
-  const o = (on && valleySession && zones && zones.active()) ? zones.objective() : null;
+  const owT = (on && openWorld && openWorld.active) ? openWorld.nextTarget(p.x, p.z) : null;
+  const o = owT || ((on && valleySession && zones && zones.active()) ? zones.objective() : null);
   const has = !!(o && o.x != null);
   const idle = has && zones.idleSec ? zones.idleSec() : 0;
   const dx = has ? o.x - p.x : 0, dz = has ? o.z - p.z : 0, dist = Math.hypot(dx, dz) || 1;
@@ -1106,6 +1125,20 @@ function updateAssist(dt, t) {
 }
 function updateArrow(dt, t) {
   const sp = SPECIES[cur], p = P[cur], n = nests[cur]; arrowT -= dt;
+  if (openWorld && openWorld.active) {
+    const o = openWorld.nextTarget(p.x, p.z);
+    const A = $('arrowA');
+    if (!homeInd) homeInd = createHomeInd(scene);
+    const far = o ? Math.hypot(o.x - p.x, o.z - p.z) : 0;
+    const show = !!(o && far > 6 && !rts.on);
+    homeInd.update({ x: p.x, y: p.floorY ?? p.y, z: p.z, R: ringR, ang: o ? Math.atan2(o.x - p.x, o.z - p.z) : 0, show, color: (o && o.color) || '#e2c56a', mode: settings.ind || 'ring', t, dt, far });
+    if (A) {
+      A.style.opacity = show ? 1 : 0;
+      $('arrowL').textContent = show ? `${o.name} · ${Math.round(far)}m` : '';
+      if (show) { const want = Math.atan2(o.x - p.x, o.z - p.z); A.style.transform = `rotate(${-(want - cam.yaw) * 57.3}deg)`; A.firstElementChild.querySelector('path').setAttribute('fill', o.color || '#e2c56a'); }
+    }
+    return;
+  }
   if (valleySession && zones && zones.active()) { // in a level the foot ring points at the next objective (not flowers)
     const o = zones.objective(), A = $('arrowA'); A.style.opacity = 0; $('arrowL').textContent = '';
     if (!homeInd) homeInd = createHomeInd(scene);
@@ -1811,17 +1844,18 @@ function saveRound() { if (noSave || (net && net.isClient) || !round || !playing
 addEventListener('pagehide', saveRound);
 
 function beginRound() {
-  dirty = true; round.running = true; round.over = false; round.noTimer = !!valleySession && (ADVENTURE || round.mode === 'relaxed'); // adventure: par time is a star, no countdown
+  dirty = true; round.running = true; round.over = false; round.noTimer = (!!valleySession && (ADVENTURE || round.mode === 'relaxed')) || wantOpenWorld || !!(openWorld && openWorld.active); // adventure: par time is a star, no countdown; open meadow has no timer
   if (!swapOK() && cur !== lead && SPECIES[lead]) selectSpecies(lead, true);
   $('title').classList.remove('on'); document.body.classList.add('inRound'); playing = true; syncPause(); audio.start(); renderCrewDock();
-  cam.zoomT = 1; cam.pitch = 0.35; { const p = P[cur]; cam.yaw = p.yaw; cam.swoop = 1.4; }
+  cam.zoomT = 1; cam.zoom = 1; cam.pitch = 0.35; { const p = P[cur]; cam.yaw = p.yaw; cam.swoop = 0; } // comfort: no swoop in
   setHint(isMobile ? 'Drag left to move · hold Jump in the air to fly · hold a big button for its wheel' : 'WASD move · Space jump (hold in air = fly) · E action · B build · Esc menu'); setTimeout(() => setHint(''), 10000);
   if (rivals && !rivals.active) rivals.resetRound(lead);
   if (hazards && !(hazards.list && hazards.list.length)) hazards.resetRound();
   if (goals) goals.resetRound();
   if (onb) onb.startRound();
   if (looks) looks.refreshUnlocks();
-  toast(`${SPECIES[lead].emoji} ${SPECIES[lead].name} leads · costs in ${payIcons(lead)} · tap 🔨 to grow your meadow`, 3800);
+  if (wantOpenWorld || (openWorld && openWorld.active)) toast('🌼 Open Meadow · wander freely, swap friends, follow the arrow', 3200);
+  else toast(`${SPECIES[lead].emoji} ${SPECIES[lead].name} leads · costs in ${payIcons(lead)} · tap 🔨 to grow your meadow`, 3800);
   updateHud(); updateRoundHud(true); setActLabel(); state.pT = 0; terr.refresh();
 }
 let pendingStart = null;
@@ -1845,7 +1879,7 @@ function startNew(len) {
   // NEWFLAG is a one-shot: after a pm-auto reload, skip one startNew so a
   // client tab's shared save cannot loop us. Consume it immediately so a
   // later startNew (Hub lab pad, next patch) can still reload when dirty.
-  if (!NEWFLAG && (dirty || savedRound()) && !(net && net.role)) { try { sessionStorage.setItem('pm-auto', JSON.stringify({ len, lead: settings.lead, mode: settings.mode, patch: valleySession ? valleySession.patchId : null })); } catch (e) {} clearRound(); noSave = true; location.reload(); return; }
+  if (!NEWFLAG && (dirty || savedRound()) && !(net && net.role)) { try { sessionStorage.setItem('pm-auto', JSON.stringify({ len, lead: settings.lead, mode: settings.mode, patch: wantOpenWorld ? null : (valleySession ? valleySession.patchId : null), openWorld: !!wantOpenWorld })); } catch (e) {} clearRound(); noSave = true; location.reload(); return; }
   NEWFLAG = null;
   round.reset(len); round.mode = settings.mode === 'relaxed' ? 'relaxed' : 'challenge'; setLead(settings.lead && SPECIES[settings.lead] ? settings.lead : 'bee', true); selectSpecies(lead, true); if (!valleySession) unifyHomes(null, null, lead); if (hazards) hazards.resetRound(); if (rivals) rivals.resetRound(lead); tech.reset(); if (tiers) tiers.reset(); for (const k in convAcc) delete convAcc[k]; if (crew) crew.arcade = !valleySession; if (valleySession) { updateHealUi(); } else { document.body.classList.remove('packReady'); } beginRound();
 }
@@ -1861,6 +1895,53 @@ function openPause() { $('bPause').classList.remove('pulse');
 // title: Challenge / Relaxed set mode then open Valley Map (overhaul primary path)
 for (const [id, mode] of [['tChallenge', 'challenge'], ['tRelaxed', 'relaxed']]) $(id).onclick = () => { settings.mode = mode; saveSettings(settings); openValleyMap(); };
 if ($('tValley')) $('tValley').onclick = () => { audio.start(); closeOv('title'); enterHub(); };
+function enterOpenMeadow() {
+  audio.start();
+  wantOpenWorld = true;
+  settings.mode = 'relaxed';
+  saveSettings(settings);
+  if (!round || !tech) {
+    pendingStart = { len: settings.len || 10, openWorld: true };
+    toast('🌼 Meadow still waking — starting in a moment…', 2000);
+    return;
+  }
+  if (!NEWFLAG && (dirty || savedRound()) && !(net && net.role)) {
+    try { sessionStorage.setItem('pm-auto', JSON.stringify({ len: settings.len || 10, lead: settings.lead, mode: 'relaxed', openWorld: true })); } catch (e) {}
+    clearRound(); noSave = true; location.reload(); return;
+  }
+  // Leave NEWFLAG set so startNew skips its auto-reload (it will clear the flag).
+  valleySession = null;
+  closeOv('title');
+  const members = (crew && crew.get && crew.get()) || ['bee', 'raccoon', 'bear'];
+  for (const id of members) if (!P[id]) initPlayer(id);
+  settings.lead = members.includes(settings.lead) ? settings.lead : members[0];
+  saveSettings(settings);
+  setLead(settings.lead, true);
+  selectSpecies(settings.lead, true);
+  if (crew) crew.arcade = false;
+  startNew(settings.len || 10);
+  if (!playing) return; // startNew reloaded the page
+  enterFree(true);
+  unifyHomes(0, 0, settings.lead);
+  const p = P[cur];
+  if (p) {
+    p.x = 2; p.z = 2; p.vx = p.vz = p.vy = 0; p.y = heightAt(p.x, p.z) + 1; p.grounded = true; p.coyote = 0.2;
+    p.yaw = Math.atan2(10 - p.x, -46 - p.z); // face Sunny Hollow
+    if (riders && riders[cur]) riders[cur].rotation.y = p.yaw;
+  }
+  if (typeof placeFollowers === 'function') placeFollowers(true);
+  if (openWorld) openWorld.enter();
+  wantOpenWorld = false;
+  if ($('pValley')) $('pValley').style.display = 'none';
+  cam.swoop = 0; cam.zoomT = 1; cam.zoom = 1; cam.pitch = 0.35;
+  if (p) { cam.fx = p.x; cam.fz = p.z; cam.fy = p.y; cam.yaw = p.yaw; }
+  document.body.classList.add('openWorld', 'freePlay');
+  document.documentElement.classList.add('comfort246', 'openWorld');
+  renderCrewDock();
+  updateRoundHud(true);
+}
+if ($('tOpen')) $('tOpen').onclick = () => enterOpenMeadow();
+
 if ($('bHubMap')) $('bHubMap').onclick = () => { audio.blip?.(2); openValleyMap(0); }; // Hub map button → Meadow overview
 // Crew / Skins / Play-vs-Timed note moved from the map to the Hub HUD
 if ($('bHubCrew')) $('bHubCrew').onclick = () => { audio.blip?.(2); openCrewTent(() => {}); };
@@ -1891,7 +1972,7 @@ if ($('pLeave')) $('pLeave').onclick = () => {
   try { lobby.leave('pause'); } catch (e) {}
   toast('You left the game', 2400);
 };
-$('pRestart').onclick = () => confirmDlg('Restart round?', 'Everything built or collected this round will be reset. Your gear and journal are kept.', 'Restart', () => startNew(round.len));
+$('pRestart').onclick = () => confirmDlg('Restart the meadow?', 'You will start again at Home Meadow. Your journal stays.', 'Restart', () => { if (openWorld && openWorld.active) { wantOpenWorld = true; startNew(round.len); if (playing) { enterFree(true); openWorld.enter(); wantOpenWorld = false; const p = P[cur]; if (p) { p.x = 2; p.z = 2; p.y = heightAt(p.x, p.z) + 1; p.vx = p.vz = p.vy = 0; } } } else startNew(round.len); });
 $('pQuit').onclick = () => confirmDlg('Quit to title?', 'Your round is saved. You can pick it up again with “Continue round”.', 'Quit', toTitle);
 if ($('pLeave')) $('pLeave').onclick = () => {
   confirmDlg('Leave game?', 'You will leave this online room and go back to the title.', 'Leave', () => {
@@ -2356,6 +2437,7 @@ function worldTick(dt, st) {
   if (goals && !ADVENTURE && simLive) goals.update();
   if (onb && simLive) { if (round.stats.builds && Object.keys(round.stats.builds).length) onb.flags.built = 1; if (helpers && helpers.perm && helpers.perm() > 0) onb.flags.hired = 1; onb.update(dt, st); }
   if (simLive && round.running && !round.over) { round.tick(dt); tech.update(dt); }
+  if (openWorld && openWorld.active) openWorld.update(simLive ? dt : 0);
 }
 function frameSim(sdt, t, st) {
   terr.growMul = 0; terr.update(sdt, camera.position, night);
@@ -2604,6 +2686,22 @@ async function boot() {
   setLoad(0.05, 'Loading creatures…'); await loadMany(NEEDED, p => setLoad(0.05 + p * 0.2));
   setLoad(0.3, 'Growing the meadow…');
   DCL.W[0] = scene.children.length; setLodLite(ADVENTURE); world = await buildWorld(scene, { quality: QUALITY, nests: nestInfo, renderer, lite: ADVENTURE, tier: look && look.tier }); resize(); DCL.W[1] = scene.children.length;
+  openWorld = createOpenWorld({ scene, heightAt, world, camera, toast: (a, b) => toast(a, b), journalUnlock, audio, getP: () => P[cur], worldToScreen: (x, y, z) => worldToScreen(x, y, z), keep: () => {
+    const a = [];
+    if (world?.ground) a.push(world.ground);
+    if (world?.water) a.push(world.water);
+    if (world?.grass) a.push(world.grass);
+    const members = (crew && crew.get && crew.get()) || ['bee', 'raccoon', 'bear'];
+    for (const id of members) {
+      if (riders && riders[id]) a.push(riders[id]);
+      if (typeof shadows !== 'undefined' && shadows[id]) a.push(shadows[id]);
+      if (typeof marks !== 'undefined' && marks[id]) a.push(marks[id]);
+    }
+    try { const id = typeof cur !== 'undefined' ? cur : members[0]; if (nests && nests[id] && nests[id].root) a.push(nests[id].root); } catch (e) {}
+    try { if (homeInd) { if (homeInd.pip) a.push(homeInd.pip); if (homeInd.arrow) a.push(homeInd.arrow); if (homeInd.assist) a.push(homeInd.assist); } } catch (e) {}
+    return a;
+  } });
+
   setLoad(0.7, 'Waking the pollinators…');
   riders = await buildRiders(scene); gearFx = createGear(scene, riders); for (const id of SPECIES_ORDER) gearFx.set(id, save.gear[id].t); DCL.AMB[0] = scene.children.length; ambient = await buildAmbient(scene, world, QUALITY); groundAmb = buildGroundAmbient(scene, world, QUALITY); DCL.AMB[1] = scene.children.length;
   setLoad(0.85, 'Building nests…'); DCL.NEST[0] = scene.children.length; nests = await buildNests(scene);
@@ -2957,13 +3055,17 @@ async function boot() {
   setLead(lead, true);
   if (pendingStart) {
     const p = pendingStart; pendingStart = null;
-    startNew(p.len);
-  } else if (NEWFLAG && NEWFLAG.patch && valley) { const pid = NEWFLAG.patch; if (valley.get(pid)?.state === 'wilted') valley.setState(pid, 'in_progress'); startValleyPatch(pid); } else if (NEWFLAG) startNew(NEWFLAG.len || settings.len);
+    if (p.openWorld) enterOpenMeadow();
+    else startNew(p.len);
+  } else if (NEWFLAG && NEWFLAG.openWorld) { enterOpenMeadow(); }
+  else if (NEWFLAG && NEWFLAG.patch && valley) { const pid = NEWFLAG.patch; if (valley.get(pid)?.state === 'wilted') valley.setState(pid, 'in_progress'); startValleyPatch(pid); } else if (NEWFLAG) startNew(NEWFLAG.len || settings.len);
   else if (/[?&]lab=act3\b/.test(location.search) && valley) startValleyPatch('act3_lab');
   else if (/[?&](?:lab=bell|bell=1)\b/.test(location.search) && valley) startValleyPatch('act3_bell');
   window.__game = { crewAnim, get outlines() { return outlines; }, get fullerDecor() { return window.__fullerDecor || null; }, FEATURES: Object.assign({}, FEATURES, lobby ? { n2: true, n3: true, lobby: true, directAllowed: true, iceTransportPolicy: 'all', relayOnly: false, signalling: 'dev-nostr', nostrAllowed: true } : { n2: false, n3: false, directAllowed: false, iceTransportPolicy: 'relay', relayOnly: true, signalling: 'cloudflare-signalroom', nostrAllowed: false, nostrFallback: false }), look, DCL, slots, stepPlayer, net, lobby, perf: { status: () => look.status(), setMode: m => look.perf.setMode(m), getMode: () => look.perf.getMode(), tier: () => look.tier }, get critters() { return critters; }, perfTier: () => look.tier, get tiers() { return tiers; }, startValleyPatch, levelFlow, creditLevelResult, hostContinueLevel, applyHostContinue, forceLevelComplete: (res) => { try { net?.abortReadyWait?.({ keepComplete: true }); } catch (e) {} try { if (net && net.role) audio.music?.jingle?.('coop'); } catch (e) {} const r = res || (zones && zones.result && zones.result()) || { id: zones?.status?.()?.id, n: 1, petals: 0, petalsTotal: 0, stars: {}, time: 0, end: [] }; if (valleySession) valleySession.ending = true; creditLevelResult(r, valleySession, []); const def = valley?.def?.(r.id); levelFlow?.showComplete?.({ result: { ...r, name: def?.name }, isHost: !!(net && net.isHost), onContinue: () => hostContinueLevel() }); if (net && net.isHost) net.onHostEvent?.({ type: 'complete', kind: 'complete', result: r, id: r.id }); }, showIntroCard, dismissIntroCard, hasIntroCard, get introCard() { return introCardId(); }, presentLevelTips, fillHowTips, openHow, dismissLevelTips, speak: id => audio.speak(id), openMap: v => openValleyMap(v), get mapUI() { return mapUI; }, get crew() { return crew; }, get zones() { return zones; }, get a2() { return zones && zones.getA2 && zones.getA2(); }, aimMirror: id => zones && zones.aimMirror && zones.aimMirror(id), get valley() { return valley; }, get healAmt() { return healAmt; }, get riders() { return riders; }, get wheels() { return wheels; }, get homeInd() { return homeInd; }, openHub, settings, audio, enterFree, fp, get freePlay() { return !!round.free; }, mix: { get: mixGet, sync: syncMixUi }, tech, get lead() { return lead; }, setLead, price, priceFor, buildInfo, openTech, closeTech, get techOpen() { return techOpen; }, ARCH, TREES, openPick, statsTable, updateInfoCard, renderSelCard, helpers, hazards, rivals, goals, onb, items, looks, rts, enterRts, exitRts, toggleRts, possessHelper, releaseHelper, rtsTap, worldToScreen, setTrayMode, get cur() { return cur; }, THREE, cam, gearFx, gearSet, buyGear, openShop, closeShop, gearSave: () => save.gear, riders, SPECIES, clock, weather, babies, SU, meadow, ringMesh, abOf, ABILITIES, stepN(n, dt = 1 / 60) { for (let i = 0; i < n; i++) { state.sT = (state.sT || 0) + dt; simT += dt; worldTick(dt, state.sT); frameSim(dt, state.sT, simT); updateNight(dt); if (build.active) build.updateGhost(P[cur], cam.yaw, state.sT); } }, camStep(n = 30, dt = 1 / 30) { for (let i = 0; i < n; i++) { updateCamera(dt); if (build.active) updateBuildUi(dt, state.sT || 0); } }, round, terr, build, admin, adm, startNew, setBuild, toggleBuild, openPause, showResults, refreshTitle, X, get simT() { return simT; }, coop, music: audio.music, SPECIAL, swap: swapNext, openJournal, closeJournal, shadows, marks, stepParked, get guide() { return guide; }, scene, camera, renderer, world, P, nests, ambient, state, select: selectSpecies, setNight, input, cam, get cur() { return cur; }, get playing() { return playing; }, play: () => $('play').click(),
     tp: (x, z, up = 0) => { const p = P[cur]; p.x = x; p.z = z; p.y = world.phys.floor(x, z, 99, 99).y + up; p.vx = p.vz = p.vy = 0; },
     teleportNearFlower: () => { const B = world.blooms; const arr = B.byPol[polOf(cur)]; const i = arr[0]; const p = P[cur]; p.x = B.x[i] - 1; p.z = B.z[i]; p.y = Math.max(heightAt(p.x, p.z), B.y[i] - 0.5); p.vy = 0; } };
+  window.__game.enterOpenMeadow = enterOpenMeadow;
+  Object.defineProperty(window.__game, 'openWorld', { get: () => openWorld });
   window.__game.assistCtl = {
     get shown() { return !!(homeInd && homeInd.assistOn()); },
     force(v = true) { assistForce = !!v; assistHold = 0; if (v && zones && zones.nudgeIdle) zones.nudgeIdle(31); },
@@ -3133,12 +3235,13 @@ function wheelOpts() {
 }
 function interactTap() {
   const p = P[cur];
+  if (openWorld && openWorld.active && openWorld.tryHeal(p)) return;
   if (valleySession && zones && zones.act()) return;
   if (packup && packup.active) { packup.tap(p); return; }
   if (nearHome() && p.carried > 0) { depositNow(); return; }
   if (nearHome() && !ADVENTURE) return openShop();
   if (!ADVENTURE && packup && packup.canStart()) { packup.begin(); return; }
-  toast(ADVENTURE ? '🤝 Nothing to interact with here — look for a class badge over a puzzle' : `🤝 Nothing to interact with here · your ${SPECIES[cur].nest.name} workbench is at home`, 2200);
+  toast((openWorld && openWorld.active) ? '🌼 Walk a wilted flower patch and tap Interact to help it bloom, or just keep wandering.' : (ADVENTURE ? '🤝 Nothing to interact with here — look for a class badge over a puzzle' : `🤝 Nothing to interact with here · your ${SPECIES[cur].nest.name} workbench is at home`), 2200);
 }
 function initWheels() {
   const d = wheelOpts(); const defs = {};
@@ -3199,6 +3302,6 @@ function loop(now) {
     outlines.update(pp, look.tier, oc, camera); }
   // art pass: the title art covers the whole screen, so skip drawing the 3D world behind it (one frame every ~2 s keeps shaders warm)
   const covered = !playing && $('title').classList.contains('on');
-  state.covT = (state.covT || 0) - rdt; if (!covered || state.covT <= 0) { state.covT = 2; look.render(); }
+  state.covT = (state.covT || 0) - rdt; if (!covered || state.covT <= 0) { state.covT = 2; if (openWorld && openWorld.active) openWorld.preRender(); look.render(); }
 }
 boot().catch(e => { console.error('boot failed', e); window.__bootFail?.(e); });
