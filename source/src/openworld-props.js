@@ -7,6 +7,33 @@ import * as THREE from 'three';
 import { loadGLB, lambertFrom } from './models.js';
 import { hexComfort } from './openworld-comfort.js';
 import { LOOK, makePathRibbon, makeCreek } from './openworld-look.js';
+import { WORLD_R, ZONES, POND } from './data.js';
+
+/** ow-p7: `?flora=N` multiplies Open Meadow flora scatter density (flower tufts + grass tufts).
+ *  Default 30 on this build; `?flora=1` is exactly the ow-p6 density. Extra instances are appended
+ *  from a separate RNG after the ow-p6 placements, and live under the openworld root, so campaign
+ *  and Trials (and the ow-p6 layout itself) are unchanged. */
+export const FLORA_DEFAULT = 30;
+export function floraMultiplier() {
+  try {
+    const raw = new URLSearchParams(location.search).get('flora');
+    if (raw == null || raw === '') return FLORA_DEFAULT;
+    const n = Number(raw);
+    if (!Number.isFinite(n) || n <= 0) return FLORA_DEFAULT;
+    return Math.min(n, 60);
+  } catch (e) { return FLORA_DEFAULT; }
+}
+
+/** Same zone tint as world.js grass tufts (kept local so world.js is untouched). */
+function grassZoneTint(x, z, out) {
+  let tot = 0.18; out.set(0.22, 0.5, 0.2).multiplyScalar(0.18);
+  for (const zn of ZONES) {
+    const d = Math.hypot(x - zn.x, z - zn.z) / zn.r;
+    const w = Math.max(0, 1 - d / 1.3); const ww = w * w * (3 - 2 * w);
+    out.r += zn.color[0] * ww; out.g += zn.color[1] * ww; out.b += zn.color[2] * ww; tot += ww;
+  }
+  out.multiplyScalar(1 / tot);
+}
 
 const BASE = import.meta.env.BASE_URL || './';
 const dummy = new THREE.Object3D();
@@ -525,6 +552,25 @@ export async function buildOwProps({ root, heightAt, world, getTier, places, pat
       tuftLists[kind].push({ x, y, z, yaw, sx: s, sy: s, sz: s, color: tint.clone() });
     }
   }
+  // ow-p7 flora density: append (flora - 1) x more tufts per place with a separate RNG.
+  const flora = floraMultiplier();
+  const baseTufts = tuftNames.reduce((a, k) => a + tuftLists[k].length, 0);
+  if (flora > 1) {
+    const FR = rng(20261207);
+    for (const pl of places) {
+      const base = pl.id === 'home_meadow' ? 48 : pl.id === 'training_garden' ? 16 : 28;
+      const extra = Math.round(base * flora) - base;
+      for (let i = 0; i < extra; i++) {
+        const a = FR() * 6.283, d = Math.sqrt(FR()) * (pl.r * 0.92);
+        const x = pl.x + Math.cos(a) * d, z = pl.z + Math.sin(a) * d, y = heightAt(x, z);
+        const s = 0.85 + FR() * 0.5, yaw = FR() * 6.28;
+        const kind = tuftNames[i % 3];
+        jitterColor(tint.set(0xffffff), 0.08, FR);
+        tuftLists[kind].push({ x, y, z, yaw, sx: s, sy: s, sz: s, color: tint.clone() });
+      }
+    }
+  }
+  const floraStats = { flora, flowerTuftsBase: baseTufts, flowerTufts: tuftNames.reduce((a, k) => a + tuftLists[k].length, 0), grassBase: 0, grassExtra: 0 };
   for (const kind of tuftNames) {
     const list = tuftLists[kind];
     const hi = instanced(part('flowers/' + kind), list.length, { cast: false, colors: true });
@@ -548,6 +594,34 @@ export async function buildOwProps({ root, heightAt, world, getTier, places, pat
   if (wiltLo) { wiltLo.userData.wilts = wlist; root.add(wiltLo); }
   lods.push({ items: wlist, hi: wiltHi, lo: wiltLo, cut: 15, alwaysLo: false });
   wiltIm = wiltHi || wiltLo;
+
+  // ---------- ow-p7 extra grass tufts (Open Meadow only; shares world.grass geometry + material) ----------
+  {
+    const grass = world && world.grass;
+    const baseN = grass && grass.isInstancedMesh ? grass.count : 0;
+    floraStats.grassBase = baseN;
+    const extra = Math.round(baseN * flora) - baseN;
+    if (grass && extra > 0) {
+      const GR = rng(20261208);
+      const im = new THREE.InstancedMesh(grass.geometry, grass.material, extra);
+      im.name = 'ow-flora-grass';
+      im.frustumCulled = false;
+      im.castShadow = false; im.receiveShadow = grass.receiveShadow;
+      const cc = new THREE.Color();
+      let n = 0;
+      for (let tries = 0; n < extra && tries < extra * 4; tries++) {
+        const a = GR() * 6.283, d = Math.sqrt(GR()) * (WORLD_R + 5), x = Math.cos(a) * d, z = Math.sin(a) * d;
+        const dp = Math.hypot(x - POND.x, z - POND.z); if (dp < POND.r * 1.4) continue;
+        grassZoneTint(x, z, cc);
+        if (cc.r > 0.7 && GR() < 0.85) continue; // sparse in desert (same as world.js)
+        dummy.position.set(x, heightAt(x, z) - 0.05, z); dummy.rotation.set(0, GR() * 6.28, 0); dummy.scale.set(0.9 + GR() * 0.6, 0.55 + GR() * 0.8, 0.9 + GR() * 0.6); dummy.updateMatrix();
+        im.setMatrixAt(n, dummy.matrix); cc.multiplyScalar(0.95 + GR() * 0.25).addScalar(0.05); im.setColorAt(n, cc); n++;
+      }
+      im.count = n; im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true;
+      root.add(im);
+      floraStats.grassExtra = n;
+    }
+  }
 
   // ---------- hero clusters (2 of each), merged to one mesh per landmark ----------
   for (const [pid, names] of Object.entries(HEROES)) {
@@ -697,5 +771,5 @@ export async function buildOwProps({ root, heightAt, world, getTier, places, pat
   applyLod({ items: [], hi: null, lo: null, cut: 15 }, null, low());
   for (const pair of lods) applyLod(pair, null, low());
 
-  return { rest, wiltIm, wiltList, pathPolys, garden: { x: cx, z: cz, hw, hd }, update, visitPlace, healColors, plantMarker };
+  return { rest, wiltIm, wiltList, pathPolys, garden: { x: cx, z: cz, hw, hd }, update, visitPlace, healColors, plantMarker, floraStats };
 }

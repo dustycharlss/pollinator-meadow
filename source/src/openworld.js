@@ -268,6 +268,7 @@ export function createOpenWorld(ctx) {
     comfortCamFlags,
     build, enter, leave, update, preRender: hideCampaignExtras, speak, tryHeal, nextTarget, placeOf, placesJournal,
     restAt: () => rest,
+    floraStats: () => (props && props.floraStats) || null,
     root,
     closeTalk: () => talk.close(),
     openTalk: () => talk.open(),
